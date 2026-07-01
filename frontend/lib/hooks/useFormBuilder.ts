@@ -51,7 +51,37 @@ export const FIELD_TYPES = [
     { type: "file", label: "File Upload", icon: Upload },
 ] as const
 
-export function useFormBuilder(initialFields: LocalField[] = [], initialSteps: LocalStep[] = []) {
+export const DEFAULT_INITIAL_FIELDS: LocalField[] = [
+    {
+        id: "field-name",
+        type: "text",
+        label: "Full Name",
+        placeholder: "Enter your full name",
+        required: true,
+        backendKey: "name",
+    },
+    {
+        id: "field-email",
+        type: "email",
+        label: "Email Address",
+        placeholder: "Enter your email address",
+        required: true,
+        backendKey: "email",
+    },
+    {
+        id: "field-phone",
+        type: "text",
+        label: "Contact Number",
+        placeholder: "Enter your 10-digit mobile number",
+        required: true,
+        backendKey: "phone",
+        validation: {
+            pattern: "^\\d{10}$",
+        },
+    },
+]
+
+export function useFormBuilder(initialFields: LocalField[] = DEFAULT_INITIAL_FIELDS, initialSteps: LocalStep[] = []) {
     const [formFields, setFormFields] = useState<LocalField[]>(initialFields)
     const [selectedField, setSelectedField] = useState<LocalField | null>(null)
     const [isMultiStep, setIsMultiStep] = useState(initialSteps.length > 0)
@@ -206,9 +236,12 @@ export function useFormBuilder(initialFields: LocalField[] = [], initialSteps: L
                     options: ["radio", "checkbox", "select"].includes(f.type) && f.options?.length
                         ? { choices: f.options }
                         : {},
-                    validation: f.validation && Object.keys(f.validation).length > 0 && Object.values(f.validation).some(v => v !== undefined && v !== "")
-                        ? f.validation
-                        : {},
+                    validation: {
+                        ...(f.validation && Object.keys(f.validation).length > 0 && Object.values(f.validation).some(v => v !== undefined && v !== "")
+                            ? f.validation
+                            : {}),
+                        ...(f.placeholder ? { placeholder: f.placeholder } : {}),
+                    },
                 }))
             }
         }
@@ -227,9 +260,12 @@ export function useFormBuilder(initialFields: LocalField[] = [], initialSteps: L
                     options: ["radio", "checkbox", "select"].includes(f.type) && f.options?.length
                         ? { choices: f.options }
                         : {},
-                    validation: f.validation && Object.keys(f.validation).length > 0 && Object.values(f.validation).some(v => v !== undefined && v !== "")
-                        ? f.validation
-                        : {},
+                    validation: {
+                        ...(f.validation && Object.keys(f.validation).length > 0 && Object.values(f.validation).some(v => v !== undefined && v !== "")
+                            ? f.validation
+                            : {}),
+                        ...(f.placeholder ? { placeholder: f.placeholder } : {}),
+                    },
                 }))
             }))
         }
@@ -240,13 +276,16 @@ export function useFormBuilder(initialFields: LocalField[] = [], initialSteps: L
             id: `field-${f.id ?? f.key}`,
             type: f.type.toLowerCase() as LocalField["type"],
             label: f.label,
-            placeholder: f.placeholder ?? "",
+            placeholder: f.placeholder ?? f.validation?.placeholder ?? "",
             required: f.required ?? false,
             options: f.options
                 ? (Array.isArray(f.options) ? f.options : (f.options?.choices ?? []))
                 : undefined,
             validation: f.validation && Object.keys(f.validation).length > 0
-                ? f.validation : undefined,
+                ? (() => {
+                    const { placeholder, ...rest } = f.validation;
+                    return Object.keys(rest).length > 0 ? rest : undefined;
+                })() : undefined,
             backendKey: f.key,
         }
     }

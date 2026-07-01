@@ -90,6 +90,7 @@ export default function EditEventPage() {
         paymentAmount: "",
         paymentCurrency: "INR",
         paymentDescription: "",
+        thankYouMessage: "",
     })
 
     const [form, setForm] = useState<Form | null>(null)
@@ -132,6 +133,7 @@ export default function EditEventPage() {
                     paymentAmount: String(eventData.paymentConfig?.amount ?? ""),
                     paymentCurrency: eventData.paymentConfig?.currency ?? "INR",
                     paymentDescription: eventData.paymentConfig?.description ?? "",
+                    thankYouMessage: eventData.thankYouMessage ?? "We've received your submission for {eventTitle}. Our team will contact you soon with further details.",
                 })
                 // Initialise banner from existing event data
                 setBannerUrl(eventData.bannerUrl ?? null)
@@ -181,6 +183,7 @@ export default function EditEventPage() {
                 description: eventForm.description,
                 templateType: eventForm.templateType,
                 paymentEnabled: eventForm.enablePayment,
+                thankYouMessage: eventForm.thankYouMessage,
             }
             // Only include bannerUrl in payload when it was changed
             if (resolvedBannerUrl !== undefined) {
@@ -370,9 +373,27 @@ export default function EditEventPage() {
                             </Select>
                         </div>
 
+                        <div className="space-y-2">
+                            <Label htmlFor="thankYouMessage">Custom Thank You Message</Label>
+                            <Textarea
+                                id="thankYouMessage"
+                                placeholder="We've received your submission for {eventTitle}. Our team will contact you soon with further details."
+                                value={eventForm.thankYouMessage}
+                                onChange={(e) => setEventForm({ ...eventForm, thankYouMessage: e.target.value })}
+                            />
+                            <p className="text-xs text-muted-foreground">
+                                Use <code>{"{eventTitle}"}</code> as a placeholder for the actual event title.
+                            </p>
+                        </div>
+
                         {/* ── Event Banner ───────────────────────────────────────────── */}
                         <div className="space-y-2">
-                            <Label>Event Banner</Label>
+                            <div className="flex flex-col space-y-1">
+                                <Label>Event Banner (Optional)</Label>
+                                <span className="text-[11px] text-muted-foreground">
+                                    Recommended size: 1920x1080px (16:9 widescreen landscape format). Portrait or square images will be cropped to fit the header.
+                                </span>
+                            </div>
 
                             {/* Preview of saved URL (no new file selected yet) */}
                             {bannerUrl && !bannerFile ? (

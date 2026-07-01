@@ -27,6 +27,7 @@ export class EventService {
             date: data.date ? new Date(data.date) : null,
             link: data.link ?? `${process.env.DOMAIN}/form/${slug}`,
             bannerUrl: data.bannerUrl ?? null,
+            thankYouMessage: data.thankYouMessage ?? null,
             paymentEnabled: data.paymentEnabled,
             paymentConfig: data.paymentConfig ? {
                 amount: data.paymentConfig.amount,
@@ -51,6 +52,7 @@ export class EventService {
             // Only include bannerUrl when explicitly provided — omitting it (undefined) means
             // "no change". Passing null means "intentionally clear the banner".
             ...(data.bannerUrl !== undefined && { bannerUrl: data.bannerUrl }),
+            ...(data.thankYouMessage !== undefined && { thankYouMessage: data.thankYouMessage }),
             paymentEnabled: data.paymentEnabled ?? undefined,
             paymentConfig: data.paymentConfig ? {
                 amount: data.paymentConfig.amount ?? undefined,

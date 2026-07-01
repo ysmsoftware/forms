@@ -22,7 +22,7 @@ export async function createEvent(data: CreateEventInput): Promise<Event> {
 
 export async function updateEvent(
     id: string,
-    data: Partial<CreateEventInput> & { bannerUrl?: string | null }
+    data: Partial<CreateEventInput> & { bannerUrl?: string | null; thankYouMessage?: string | null }
 ): Promise<Event> {
     return apiClient(`/events/${id}`, {
         method: "PUT",

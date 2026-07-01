@@ -45,6 +45,7 @@ export function toPublicFormResponseDTO(params: {
                 bannerUrl: event.bannerUrl ?? null,
                 paymentEnabled: (event as any).paymentEnabled ?? false,
                 paymentConfig: (event as any).paymentConfig ?? undefined,
+                thankYouMessage: event.thankYouMessage ?? null,
             },
             form: {
                 ...baseForm,
@@ -70,6 +71,7 @@ export function toPublicFormResponseDTO(params: {
             bannerUrl: event.bannerUrl ?? null,
             paymentEnabled: (event as any).paymentEnabled ?? false,
             paymentConfig: (event as any).paymentConfig ?? undefined,
+            thankYouMessage: event.thankYouMessage ?? null,
         },
         form: {
             ...baseForm,

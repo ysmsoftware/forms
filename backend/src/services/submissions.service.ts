@@ -10,6 +10,7 @@ import { ISubmissionRepository } from "../repositories/submission.repo";
 import { StartSubmissionInput, SubmissionFilterInput, SubmissionFormInput } from "../validators/submission.schema";
 import { VisitorInput } from "../validators/visitor.schema";
 import { validateSubmissionAgainstForm } from "../validators/formSubmission.validator";
+import { resolveFieldAlias } from "../lib/fieldAliases";
 import { IContactRepository } from "../repositories/contact.repo";
 import { IFileRepository } from "../repositories/file.repo";
 import { asyncWrapProviders } from "node:async_hooks";
@@ -204,26 +205,59 @@ export class SubmissionService {
             verifyAnswers
         );
 
+        // Heuristic contact extraction on the backend in case the client-supplied contact is missing details:
+        const extractedContact: { name?: string; email?: string; phone?: string } = {};
+
+        for (const answer of answers) {
+            const field = allFields.find((f) => f.id === answer.fieldId || f.key === answer.fieldKey);
+            if (!field) continue;
+
+            const resolved = resolveFieldAlias(field.label) || resolveFieldAlias(field.key);
+            const val = answer.valueText || (answer.valueNumber !== undefined ? String(answer.valueNumber) : undefined);
+            if (!val) continue;
+
+            if (resolved === "name" || (field.type === "TEXT" && /name/i.test(field.key))) {
+                if (!extractedContact.name) {
+                    extractedContact.name = val;
+                }
+            } else if (resolved === "email" || field.type === "EMAIL" || /email/i.test(field.key)) {
+                if (!extractedContact.email) {
+                    extractedContact.email = val;
+                }
+            } else if (resolved === "phone" || /phone/i.test(field.key)) {
+                if (!extractedContact.phone) {
+                    extractedContact.phone = val;
+                }
+            }
+        }
+
+        // Merge client-supplied contact and extracted contact
+        const mergedContact = {
+            name: contact?.name || extractedContact.name,
+            email: contact?.email || extractedContact.email,
+            phone: contact?.phone || extractedContact.phone,
+        };
+
         // - Upsert visitor + contact lookup in parallel (neither depends on the other)
         const [dbVisitor, existingContact] = await Promise.all([
             this.submissionRepo.upsertVisitor(visitor),
-            (contact?.email || contact?.phone)
-                ? this.contactRepo.findContactByEmailOrPhone(event.organizationId, contact.email, contact.phone)
+            (mergedContact?.email || mergedContact?.phone)
+                ? this.contactRepo.findContactByEmailOrPhone(event.organizationId, mergedContact.email, mergedContact.phone)
                 : Promise.resolve(null),
         ]);
 
         // - Resolve contactId: reuse existing or create new
         let contactId: string | undefined;
 
-        if (contact?.email || contact?.phone) {
+        if (mergedContact?.email || mergedContact?.phone) {
             if (existingContact) {
                 contactId = existingContact.id;
             } else {
                 const created = await this.contactRepo.createContact({
                     organizationId: event.organizationId,
-                    ...(contact.name && { name: contact.name }),
-                    ...(contact.email && { email: contact.email }),
-                    ...(contact.phone && { phone: contact.phone }),
+                    ...(mergedContact.name && { name: mergedContact.name }),
+                    ...(mergedContact.email && { email: mergedContact.email }),
+                    ...(mergedContact.phone && { phone: mergedContact.phone }),
                 });
                 contactId = created.id;
             }

@@ -172,6 +172,7 @@ model Event {
   date            DateTime?
   link            String?
   bannerUrl       String?
+  thankYouMessage String?       @db.Text
 
   user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   organization    Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)

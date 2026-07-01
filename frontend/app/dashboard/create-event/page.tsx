@@ -57,6 +57,7 @@ export default function CreateEvent() {
         paymentAmount: "",
         paymentCurrency: "INR",
         paymentDescription: "",
+        thankYouMessage: "We've received your submission for {eventTitle}. Our team will contact you soon with further details.",
     })
     const {
         formFields,
@@ -118,6 +119,7 @@ export default function CreateEvent() {
                 status: "DRAFT",
                 templateType: eventData.templateType,
                 paymentEnabled: eventData.enablePayment,
+                thankYouMessage: eventData.thankYouMessage,
             }
             if (eventData.enablePayment && eventData.paymentAmount) {
                 payload.paymentConfig = {
@@ -281,7 +283,25 @@ export default function CreateEvent() {
                                 </div>
 
                                 <div className="space-y-2">
-                                    <Label>Event Banner (Optional)</Label>
+                                    <Label htmlFor="thankYouMessage">Custom Thank You Message</Label>
+                                    <Textarea
+                                        id="thankYouMessage"
+                                        placeholder="We've received your submission for {eventTitle}. Our team will contact you soon with further details."
+                                        value={eventData.thankYouMessage}
+                                        onChange={(e) => setEventData({ ...eventData, thankYouMessage: e.target.value })}
+                                    />
+                                    <p className="text-xs text-muted-foreground">
+                                        Use <code>{"{eventTitle}"}</code> as a placeholder for the actual event title.
+                                    </p>
+                                </div>
+
+                                <div className="space-y-2">
+                                    <div className="flex flex-col space-y-1">
+                                        <Label>Event Banner (Optional)</Label>
+                                        <span className="text-[11px] text-muted-foreground">
+                                            Recommended size: 1920x1080px (16:9 widescreen landscape format). Portrait or square images will be cropped to fit the header.
+                                        </span>
+                                    </div>
                                     {!eventData.banner ? (
                                         <div className="relative border-2 border-dashed border-border rounded-lg p-6 hover:bg-muted/50 transition-colors flex flex-col items-center justify-center text-center">
                                             <input

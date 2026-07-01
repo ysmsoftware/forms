@@ -9,6 +9,7 @@ export interface EventResponseDTO {
     templateType: CertificateTemplateType;
     paymentEnabled: boolean;
     bannerUrl: string | null;
+    thankYouMessage: string | null;
     createdAt: Date;
     paymentConfig?: {
         amount: number;

@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { resolveFieldAlias } from "@/lib/fieldAliases"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Progress } from "@/components/ui/progress"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
@@ -328,12 +329,23 @@ export default function PublicForm() {
             }
 
             // Heuristic contact extraction: look through fields for name/email/phone
-            const contactName =
-                formValues[allFields.find((f: any) => f.type === "TEXT" && /name/i.test(f.key))?.key ?? "__none__"] ?? undefined
-            const contactEmail =
-                formValues[allFields.find((f: any) => f.type === "EMAIL" || /email/i.test(f.key))?.key ?? "__none__"] ?? undefined
-            const contactPhone =
-                formValues[allFields.find((f: any) => /phone/i.test(f.key))?.key ?? "__none__"] ?? undefined
+            const contactNameField = allFields.find((f: any) => {
+                const resolved = resolveFieldAlias(f.label) || resolveFieldAlias(f.key);
+                return resolved === "name" || (f.type === "TEXT" && /name/i.test(f.key));
+            });
+            const contactName = contactNameField ? formValues[contactNameField.key] : undefined;
+
+            const contactEmailField = allFields.find((f: any) => {
+                const resolved = resolveFieldAlias(f.label) || resolveFieldAlias(f.key);
+                return resolved === "email" || f.type === "EMAIL" || /email/i.test(f.key);
+            });
+            const contactEmail = contactEmailField ? formValues[contactEmailField.key] : undefined;
+
+            const contactPhoneField = allFields.find((f: any) => {
+                const resolved = resolveFieldAlias(f.label) || resolveFieldAlias(f.key);
+                return resolved === "phone" || /phone/i.test(f.key);
+            });
+            const contactPhone = contactPhoneField ? formValues[contactPhoneField.key] : undefined;
 
             const payload: SubmitFormInput = {
                 visitor: { uuid: visitorUuid },
@@ -376,6 +388,7 @@ export default function PublicForm() {
                         onChange={(e) => handleFieldChange(field.key, e.target.value, field)}
                         onKeyDown={(e) => handleKeyDown(e, index, field)}
                         required={field.required}
+                        placeholder={field.placeholder || (field.validation as any)?.placeholder}
                         className={hasError ? "border-destructive focus:border-destructive" : ""}
                     />
                 )
@@ -388,6 +401,7 @@ export default function PublicForm() {
                         onChange={(e) => handleFieldChange(field.key, e.target.value, field)}
                         onKeyDown={(e) => handleKeyDown(e, index, field)}
                         required={field.required}
+                        placeholder={field.placeholder || (field.validation as any)?.placeholder}
                         rows={4}
                         className={hasError ? "border-destructive focus:border-destructive" : ""}
                     />
@@ -669,6 +683,7 @@ export default function PublicForm() {
 
     // ── SUBMITTED state ────────────────────────────────
     if (pageState === "SUBMITTED") {
+        const msg = form?.event?.thankYouMessage || "We've received your submission for {eventTitle}. Our team will contact you soon with further details.";
         return (
             <div className="min-h-screen bg-background flex items-center justify-center p-4">
                 <Card className="w-full max-w-md">
@@ -680,8 +695,17 @@ export default function PublicForm() {
                         <CardDescription>Your response has been recorded.</CardDescription>
                     </CardHeader>
                     <CardContent className="text-center space-y-4">
-                        <p className="text-sm text-muted-foreground">
-                            We've received your submission for <strong>{eventTitle}</strong>. Our team will contact you soon with further details.
+                        <p className="text-sm text-muted-foreground whitespace-pre-wrap">
+                            {msg.includes("{eventTitle}") ? (
+                                msg.split("{eventTitle}").map((part: string, i: number, arr: string[]) => (
+                                    <span key={i}>
+                                        {part}
+                                        {i < arr.length - 1 && <strong>{eventTitle}</strong>}
+                                    </span>
+                                ))
+                            ) : (
+                                msg
+                            )}
                         </p>
                         <div className="pt-4">
                             <Button variant="outline" className="w-full" onClick={() => window.location.reload()}>

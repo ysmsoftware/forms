@@ -199,6 +199,7 @@ export class EventRepository implements IEventRepository {
                     date: source.date,
                     link: `${process.env.DOMAIN}/form/${newSlug}`,
                     bannerUrl: source.bannerUrl,
+                    thankYouMessage: source.thankYouMessage,
                     paymentEnabled: source.paymentEnabled,
                     ...(source.paymentConfig && {
                         paymentConfig: {

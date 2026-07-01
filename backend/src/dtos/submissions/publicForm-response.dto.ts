@@ -10,6 +10,7 @@ export interface PublicFormResponseDTO {
         bannerUrl?: string | null;
         paymentEnabled?: boolean;
         paymentConfig?: any;
+        thankYouMessage?: string | null;
     };
 
     form: {

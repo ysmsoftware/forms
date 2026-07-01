@@ -36,6 +36,8 @@ interface EventData {
     paymentAmount: string
     paymentCurrency: string
     paymentDescription: string
+    banner?: File | null
+    bannerUrl?: string | null
 }
 
 interface FormPreviewModalProps {
@@ -181,6 +183,19 @@ export function FormPreviewModal({ open, onOpenChange, eventData, formFields }: 
                 <div className="space-y-6">
                     {/* Event Header */}
                     <div className="text-center space-y-4 p-6 bg-muted/50 rounded-lg">
+                        {eventData.bannerUrl ? (
+                            <img
+                                src={eventData.bannerUrl}
+                                alt={eventData.title}
+                                className="w-full rounded-lg object-cover max-h-48 mb-4 shadow-sm"
+                            />
+                        ) : (eventData.banner instanceof File) ? (
+                            <img
+                                src={URL.createObjectURL(eventData.banner)}
+                                alt={eventData.title}
+                                className="w-full rounded-lg object-cover max-h-48 mb-4 shadow-sm"
+                            />
+                        ) : null}
                         <h1 className="text-2xl font-bold">{eventData.title || "Event Title"}</h1>
                         <p className="text-muted-foreground">{eventData.description || "Event description will appear here..."}</p>
                     </div>

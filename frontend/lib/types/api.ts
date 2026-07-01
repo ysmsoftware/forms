@@ -33,6 +33,7 @@ export interface Event {
     date?: string;
     link?: string;
     bannerUrl?: string;
+    thankYouMessage?: string | null;
     createdAt: string;
     updatedAt: string;
 }
@@ -49,12 +50,14 @@ export interface FormField {
     required: boolean;
     order: number;
     options?: { choices: string[] } | string[];
+    placeholder?: string;
     validation?: {
         minLength?: number;
         maxLength?: number;
         min?: number;
         max?: number;
         pattern?: string;
+        placeholder?: string;
     };
 }
 
@@ -286,6 +289,7 @@ export interface CreateEventInput {
     date?: string;
     link?: string;
     bannerUrl?: string;
+    thankYouMessage?: string;
     paymentEnabled?: boolean;
     templateType?: CertificateTemplateType;
     paymentConfig?: {
@@ -302,7 +306,7 @@ export interface FormFieldInput {
     required: boolean;
     order: number;
     options?: string[];
-    validation?: { minLength?: number; maxLength?: number; min?: number; max?: number };
+    validation?: { minLength?: number; maxLength?: number; min?: number; max?: number; placeholder?: string };
 }
 
 export interface FormStepInput {

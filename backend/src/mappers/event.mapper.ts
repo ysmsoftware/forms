@@ -13,6 +13,7 @@ export const toEventResponseDTO = (event: EventWithConfig): EventResponseDTO => 
         paymentEnabled: event.paymentEnabled,
         templateType: event.templateType,
         bannerUrl: event.bannerUrl ?? null,
+        thankYouMessage: event.thankYouMessage ?? null,
     };
 
     if (event.paymentConfig) {

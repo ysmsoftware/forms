@@ -9,6 +9,7 @@ export const createEventSchema = z.object({
         link: z.string().optional(),
         templateType: z.enum(["COMPLETION", "ACHIEVEMENT", "WORKSHOP", "INTERNSHIP", "APPOINTMENT"]),
         bannerUrl: z.string().optional(),
+        thankYouMessage: z.string().optional(),
         paymentEnabled: z.boolean(),
         paymentConfig: z.object({
             amount: z.number().int().positive(),
@@ -27,6 +28,7 @@ export const updateEventSchema = z.object({
         link: z.string().optional(),
         templateType: z.enum(["COMPLETION", "ACHIEVEMENT", "WORKSHOP", "INTERNSHIP", "APPOINTMENT"]).optional(),
         bannerUrl: z.string().nullable().optional(),
+        thankYouMessage: z.string().nullable().optional(),
         paymentEnabled: z.boolean().optional(),
         paymentConfig: z.object({
             amount: z.number().int().positive(),
