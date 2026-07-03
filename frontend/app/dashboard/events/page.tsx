@@ -54,7 +54,7 @@ export default function EventsPage() {
 
     const filteredEvents = events.filter((e) => {
         const matchesSearch = e.title.toLowerCase().includes(searchTerm.toLowerCase())
-        const matchesStatus = statusFilter === "all" || e.status === statusFilter
+        const matchesStatus = statusFilter === "all" || e.status.toLowerCase() === statusFilter.toLowerCase()
         const matchesDate = (() => {
             if (!dateRange?.from) return true
             try {
