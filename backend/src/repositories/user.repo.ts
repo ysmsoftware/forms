@@ -20,6 +20,14 @@ export interface IUserRepository {
     }): Promise<User>;
 
 
+    createUserWithInvite(data: {
+        name: string;
+        email: string;
+        passwordHash: string;
+        orgId: string;
+        role: "ADMIN" | "MEMBER";
+    }): Promise<User>;
+
     findOrgMembership(userId: string): Promise<{ organizationId: string } | null>;
     findByEmail(email: string): Promise<User | null>;
     findById(id: string): Promise<User | null>;
@@ -28,6 +36,34 @@ export interface IUserRepository {
 }
 
 export class UserRepository implements IUserRepository {
+
+    async createUserWithInvite(data: {
+        name: string;
+        email: string;
+        passwordHash: string;
+        orgId: string;
+        role: "ADMIN" | "MEMBER";
+    }): Promise<User> {
+        return prisma.$transaction(async (tx) => {
+            const user = await tx.user.create({
+                data: {
+                    name: data.name,
+                    email: data.email,
+                    passwordHash: data.passwordHash
+                },
+            });
+
+            await tx.organizationMember.upsert({
+                where: {
+                    organizationId_userId: { organizationId: data.orgId, userId: user.id },
+                },
+                update: { isActive: true, role: data.role },
+                create: { organizationId: data.orgId, userId: user.id, role: data.role },
+            });
+
+            return user;
+        });
+    }
 
     async createUserWithOrg(data: {
         name: string;

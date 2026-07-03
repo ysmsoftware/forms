@@ -91,6 +91,7 @@ export function SendMessageDialog({
     const [selectedContactLabel, setSelectedContactLabel] = useState("")
     const [selectedEventLabel, setSelectedEventLabel] = useState(defaultEventLabel || "")
     const [contactSearchOpen, setContactSearchOpen] = useState(false)
+    const [contactSearchVal, setContactSearchVal] = useState("")
     const [contactSearch, setContactSearch] = useState("")
     // Store the full selected contact object so preview card never loses email/phone
     // after contactSearch is cleared and allContacts reverts to the unfiltered page
@@ -100,8 +101,34 @@ export function SendMessageDialog({
     // Bulk Sends State
     const [mode, setMode] = useState<"single" | "bulk">(defaultMode ?? "single")
     const [selectedContacts, setSelectedContacts] = useState<string[]>(preSelectedContactIds ?? [])
+    const [selectedContactsMap, setSelectedContactsMap] = useState<Record<string, { id: string; name: string | null; email: string | null; phone: string | null }>>({})
+    const [bulkSearchVal, setBulkSearchVal] = useState("")
     const [bulkSearch, setBulkSearch] = useState("")
     const [bulkProgress, setBulkProgress] = useState<{ sent: number; total: number } | null>(null)
+
+    // Debounce contact search (single mode)
+    useEffect(() => {
+        const handler = setTimeout(() => {
+            setContactSearch(contactSearchVal)
+        }, 300)
+        return () => clearTimeout(handler)
+    }, [contactSearchVal])
+
+    // Debounce bulk search (bulk mode)
+    useEffect(() => {
+        const handler = setTimeout(() => {
+            setBulkSearch(bulkSearchVal)
+        }, 300)
+        return () => clearTimeout(handler)
+    }, [bulkSearchVal])
+
+    // Reset search states when switching modes
+    useEffect(() => {
+        setContactSearchVal("")
+        setContactSearch("")
+        setBulkSearchVal("")
+        setBulkSearch("")
+    }, [mode])
 
     const resolveInput = useMemo(() => {
         const representativeContactId = mode === "single" ? contactId : selectedContacts[0]
@@ -129,7 +156,8 @@ export function SendMessageDialog({
 
     const sendMessage = useSendMessage()
     const { data: eventsData = [], isLoading: isLoadingEvents } = useEvents()
-    const { data: contactsData, isLoading: isLoadingContacts, fetchNextPage, hasNextPage } = useContacts(contactSearch)
+    const activeSearch = mode === "single" ? contactSearch : bulkSearch
+    const { data: contactsData, isLoading: isLoadingContacts, fetchNextPage, hasNextPage } = useContacts(activeSearch)
 
     const allContacts = useMemo(() => {
         if (!contactsData) return []
@@ -138,14 +166,89 @@ export function SendMessageDialog({
         return []
     }, [contactsData])
 
-    const bulkFilteredContacts = useMemo(() => {
-        if (!bulkSearch) return allContacts
-        const s = bulkSearch.toLowerCase()
-        return allContacts.filter((c: any) =>
-            (c.name && c.name.toLowerCase().includes(s)) ||
-            (c.email && c.email.toLowerCase().includes(s))
+    // Since the database handles filtering via the search parameter, bulkFilteredContacts is simply allContacts
+    const bulkFilteredContacts = allContacts
+
+    // Reactively populate metadata for selected contacts from allContacts
+    useEffect(() => {
+        if (allContacts.length > 0) {
+            setSelectedContactsMap(prev => {
+                const next = { ...prev }
+                let changed = false
+                if (contactId && !next[contactId]) {
+                    const found = allContacts.find((c: any) => c.id === contactId)
+                    if (found) {
+                        next[contactId] = { id: found.id, name: found.name, email: found.email, phone: found.phone }
+                        changed = true
+                    }
+                }
+                selectedContacts.forEach(id => {
+                    if (!next[id]) {
+                        const found = allContacts.find((c: any) => c.id === id)
+                        if (found) {
+                            next[id] = { id: found.id, name: found.name, email: found.email, phone: found.phone }
+                            changed = true
+                        }
+                    }
+                })
+                return changed ? next : prev
+            })
+        }
+    }, [allContacts, selectedContacts, contactId])
+
+    // Helper to render selected contact chips in select-box styling with ChevronsUpDown icon
+    const renderSelectedContacts = () => {
+        const list = mode === "single"
+            ? (contactId ? [contactId] : [])
+            : selectedContacts
+
+        if (list.length === 0) return null
+
+        return (
+            <div className="space-y-1.5 mt-2">
+                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                    Selected {mode === "single" ? "Recipient" : `Recipients (${list.length})`}
+                </span>
+                <div className="relative flex items-center min-h-[44px] w-full rounded-md border border-input bg-background px-3 py-2 pr-10">
+                    <div className="flex flex-wrap gap-2 flex-1 max-h-32 overflow-y-auto pr-2">
+                        {list.map(id => {
+                            const details = selectedContactsMap[id] || (selectedContact && selectedContact.id === id ? selectedContact : null)
+                            const name = details?.name || details?.email || "Unknown"
+                            const initials = name.split(" ").map((n: string) => n[0]).join("").slice(0, 2).toUpperCase() || "?"
+                            return (
+                                <div
+                                    key={id}
+                                    className="inline-flex items-center gap-1.5 bg-muted/60 border rounded-md pl-1.5 pr-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                                >
+                                    <div className="h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-[9px] font-bold text-primary shrink-0">
+                                        {initials}
+                                    </div>
+                                    <span className="max-w-[150px] truncate">{name}</span>
+                                    <button
+                                        type="button"
+                                        onClick={(e) => {
+                                            e.stopPropagation()
+                                            if (mode === "single") {
+                                                setContactId("")
+                                                setSelectedContact(null)
+                                                setSelectedContactLabel("")
+                                            } else {
+                                                setSelectedContacts(prev => prev.filter(x => x !== id))
+                                            }
+                                        }}
+                                        className="text-muted-foreground hover:text-foreground shrink-0 focus:outline-none"
+                                    >
+                                        <span className="text-[14px] leading-none font-bold">×</span>
+                                    </button>
+                                </div>
+                            )
+                        })}
+                    </div>
+                    <ChevronsUpDown className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 shrink-0 opacity-50 pointer-events-none" />
+                </div>
+            </div>
         )
-    }, [allContacts, bulkSearch])
+    }
 
     useEffect(() => {
         if (defaultEventId) {
@@ -234,7 +337,10 @@ export function SendMessageDialog({
             }
             setSelectedContactLabel("")
             setSelectedContacts(preSelectedContactIds ?? [])
+            setSelectedContactsMap({})
+            setBulkSearchVal("")
             setBulkSearch("")
+            setContactSearchVal("")
             setContactSearch("")
             if (!defaultMode) setMode("single")
             setBulkProgress(null)
@@ -467,8 +573,8 @@ export function SendMessageDialog({
                                                         autoFocus
                                                         className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground px-1 py-0.5"
                                                         placeholder="Search by name or email..."
-                                                        value={contactSearch}
-                                                        onChange={e => setContactSearch(e.target.value)}
+                                                        value={contactSearchVal}
+                                                        onChange={e => setContactSearchVal(e.target.value)}
                                                     />
                                                 </div>
                                                 <div
@@ -492,8 +598,12 @@ export function SendMessageDialog({
                                                                     setContactId(c.id)
                                                                     setSelectedContactLabel(c.name || c.email || "Unknown")
                                                                     setSelectedContact({ id: c.id, name: c.name, email: c.email, phone: c.phone })
+                                                                    setSelectedContactsMap(prev => ({
+                                                                        ...prev,
+                                                                        [c.id]: { id: c.id, name: c.name, email: c.email, phone: c.phone }
+                                                                    }))
                                                                     setContactSearchOpen(false)
-                                                                    setContactSearch("")
+                                                                    setContactSearchVal("")
                                                                 }}
                                                             >
                                                                 <Check className={cn("h-4 w-4 shrink-0", contactId === c.id ? "opacity-100" : "opacity-0")} />
@@ -517,28 +627,16 @@ export function SendMessageDialog({
                                     </div>
                                     {/* Close dropdown when clicking outside */}
                                     {contactSearchOpen && (
-                                        <div className="fixed inset-0 z-40" onClick={() => { setContactSearchOpen(false); setContactSearch("") }} />
+                                        <div className="fixed inset-0 z-40" onClick={() => { setContactSearchOpen(false); setContactSearchVal("") }} />
                                     )}
                                 </div>
-                                {/* Single Contact Preview Card */}
-                                {contactId && selectedContact && (
-                                    <div className="flex items-center gap-4 mt-4 p-4 border rounded-lg bg-muted/20">
-                                        <div className="h-10 w-10 shrink-0 rounded-full bg-primary/10 flex items-center justify-center font-bold text-primary">
-                                            {(selectedContactLabel.charAt(0) || "?").toUpperCase()}
-                                        </div>
-                                        <div className="flex flex-col overflow-hidden">
-                                            <span className="font-bold truncate">{selectedContactLabel}</span>
-                                            <span className="text-xs text-muted-foreground truncate">
-                                                {selectedContact.email || "—"} • {selectedContact.phone || "—"}
-                                            </span>
-                                        </div>
-                                    </div>
-                                )}
+                                {renderSelectedContacts()}
                             </>
                         ) : (
                             <div className="flex flex-col h-full">
                                 <h3 className="font-semibold text-sm mb-3">Recipients ({selectedContacts.length} selected)</h3>
-                                <Input placeholder="Filter contacts..." value={bulkSearch} onChange={(e) => setBulkSearch(e.target.value)} />
+                                <Input placeholder="Filter contacts..." value={bulkSearchVal} onChange={(e) => setBulkSearchVal(e.target.value)} />
+                                {renderSelectedContacts()}
                                 <div className="flex items-center justify-between mt-2">
                                     <Button variant="ghost" size="sm" className="h-8 text-xs px-2" onClick={() => setSelectedContacts(bulkFilteredContacts.map((c: any) => c.id))}>Select All</Button>
                                     <Button variant="ghost" size="sm" className="h-8 text-xs px-2" onClick={() => setSelectedContacts([])}>Deselect All</Button>
@@ -562,6 +660,21 @@ export function SendMessageDialog({
                                             </div>
                                         </div>
                                     ))}
+                                    {hasNextPage && (
+                                        <div className="p-2 text-center border-t">
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
+                                                className="text-xs w-full"
+                                                onClick={(e) => {
+                                                    e.stopPropagation()
+                                                    fetchNextPage()
+                                                }}
+                                            >
+                                                Load more
+                                            </Button>
+                                        </div>
+                                    )}
                                 </div>
                             </div>
                         )}

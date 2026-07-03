@@ -5,13 +5,12 @@ export async function signup(data: {
     name: string;
     email: string;
     password: string;
+    inviteToken?: string;
 }): Promise<AuthLoginResponse> {
     return publicClient<AuthLoginResponse>("/auth/signup", {
         method: "POST",
         body: JSON.stringify(data),
     });
-    
-    
 }
 
 export async function login(data: {

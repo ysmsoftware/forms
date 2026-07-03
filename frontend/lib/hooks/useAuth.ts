@@ -45,15 +45,15 @@ export function useAuth(callbackUrl?: string) {
     }, []);
 
     const handleSignup = useCallback(
-        async (name: string, email: string, password: string): Promise<void> => {
-            const res = await signup({ name, email, password });
+        async (name: string, email: string, password: string, inviteToken?: string): Promise<void> => {
+            const res = await signup({ name, email, password, inviteToken });
             if (res?.user) {
-                window.location.href = "/dashboard";
+                window.location.href = callbackUrl ?? "/dashboard";
             } else {
                 await handleLogin(email, password);
             }
         },
-        [handleLogin]
+        [handleLogin, callbackUrl]
     );
 
     return {

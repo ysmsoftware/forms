@@ -5,7 +5,7 @@ import { SignupInput, LoginInput } from "../validators/auth.schema";
 import { SignupResponseDTO } from "../dtos/auth/signup.dto";
 import { LoginResponseDTO } from "../dtos/auth/login.dto";
 import { toUserResponseDTO } from "../mappers/user.mapper";
-import { ConflictError, UnauthorizedError, NotFoundError } from "../errors/http-errors";
+import { ConflictError, UnauthorizedError, NotFoundError, BadRequestError } from "../errors/http-errors";
 import { UserResponseDTO } from "../dtos/user/user-response.dto";
 import { redis } from "../config/redis";
 import { sign, verify } from "jsonwebtoken";
@@ -22,23 +22,56 @@ export class AuthService {
 
     constructor(private userRepository: IUserRepository) {}
 
-    async signup(data: SignupInput): Promise<SignupResponseDTO> {
+    async signup(data: SignupInput & { inviteToken?: string }): Promise<SignupResponseDTO> {
         const existing = await this.userRepository.findByEmail(data.email);
         if (existing) throw new ConflictError("User already exists");
 
         const passwordHash = await hashPassword(data.password);
-        const { user, organizationId } = await this.userRepository.createUserWithOrg({
-            name: data.name,
-            email: data.email,
-            passwordHash,
-        });
 
-        const accessToken  = createAccessToken({ userId: user.id , organizationId });
-        const refreshToken = createRefreshToken({ userId: user.id, organizationId  });
+        if (data.inviteToken) {
+            // Registering via invite link!
+            const inviteKeyStr = `invite:${data.inviteToken}`;
+            const raw = await redis.get(inviteKeyStr);
+            if (!raw) throw new NotFoundError("Invite not found or has expired");
 
-        await redis.set(refreshKey(user.id), refreshToken, "EX", REFRESH_TTL_SECONDS);
+            const payload = JSON.parse(raw);
+            if (payload.email.toLowerCase() !== data.email.toLowerCase()) {
+                throw new BadRequestError("Email address does not match invitation");
+            }
 
-        return { user: toUserResponseDTO(user), accessToken, refreshToken };
+            const user = await this.userRepository.createUserWithInvite({
+                name: data.name,
+                email: data.email,
+                passwordHash,
+                orgId: payload.orgId,
+                role: payload.role,
+            });
+
+            // Consume invite
+            const orgInviteSet = `org:invites:${payload.orgId}`;
+            await redis.srem(orgInviteSet, data.inviteToken);
+            await redis.del(inviteKeyStr);
+
+            const accessToken  = createAccessToken({ userId: user.id, organizationId: payload.orgId });
+            const refreshToken = createRefreshToken({ userId: user.id, organizationId: payload.orgId });
+
+            await redis.set(refreshKey(user.id), refreshToken, "EX", REFRESH_TTL_SECONDS);
+
+            return { user: toUserResponseDTO(user, payload.orgId), accessToken, refreshToken };
+        } else {
+            const { user, organizationId } = await this.userRepository.createUserWithOrg({
+                name: data.name,
+                email: data.email,
+                passwordHash,
+            });
+
+            const accessToken  = createAccessToken({ userId: user.id , organizationId });
+            const refreshToken = createRefreshToken({ userId: user.id, organizationId  });
+
+            await redis.set(refreshKey(user.id), refreshToken, "EX", REFRESH_TTL_SECONDS);
+
+            return { user: toUserResponseDTO(user, organizationId), accessToken, refreshToken };
+        }
     }
 
     async login(data: LoginInput): Promise<LoginResponseDTO> {
@@ -59,13 +92,14 @@ export class AuthService {
         // Overwrite any existing session — one active refresh token per user
         await redis.set(refreshKey(user.id), refreshToken, "EX", REFRESH_TTL_SECONDS);
 
-        return { user: toUserResponseDTO(user), accessToken, refreshToken };
+        return { user: toUserResponseDTO(user, organizationId), accessToken, refreshToken };
     }
 
     async getMe(userId: string): Promise<UserResponseDTO> {
         const user = await this.userRepository.findById(userId);
         if (!user) throw new NotFoundError("User not found");
-        return toUserResponseDTO(user);
+        const membership = await this.userRepository.findOrgMembership(userId);
+        return toUserResponseDTO(user, membership?.organizationId);
     }
 
     /**

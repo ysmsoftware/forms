@@ -112,3 +112,45 @@ export async function sendResetPasswordEmail(
 
     logger.info(`[auth] Password reset email sent to ${to}`);
 }
+
+export async function sendInviteEmail(
+    to: string,
+    inviterName: string,
+    orgName: string,
+    role: string,
+    inviteLink: string
+): Promise<void> {
+    const provider = getEmailProvider();
+
+    const html = `
+        <div style="font-family:sans-serif;max-width:480px;margin:0 auto;color:#1a1a1a;">
+            <h2 style="color:#6d28d9;">Join ${orgName} on SmartFormFlow</h2>
+            <p>Hi,</p>
+            <p><strong>${inviterName}</strong> has invited you to join their organization <strong>${orgName}</strong> as a <strong>${role}</strong>.</p>
+            <p>Click the button below to accept the invitation. This link is valid for <strong>48 hours</strong>.</p>
+            <a href="${inviteLink}"
+               style="display:inline-block;padding:12px 24px;background:#6d28d9;
+                      color:#fff;border-radius:6px;text-decoration:none;font-weight:600;
+                      margin:16px 0;">
+                Join Organization
+            </a>
+            <p style="color:#666;font-size:13px;">
+                If you didn't expect this invitation, you can safely ignore this email.
+            </p>
+            <hr style="border:none;border-top:1px solid #eee;margin:24px 0;" />
+            <p style="color:#999;font-size:12px;">
+                Or copy this link into your browser:<br/>
+                <span style="word-break:break-all;color:#6d28d9;">${inviteLink}</span>
+            </p>
+        </div>
+    `;
+
+    await provider.transporter.sendMail({
+        from: `YSM Info Solution <${process.env.SMTP_USER}>`,
+        to,
+        subject: `You've been invited to join ${orgName} on SmartFormFlow`,
+        html,
+    });
+
+    logger.info(`[org] Invite email sent to ${to} for org ${orgName}`);
+}

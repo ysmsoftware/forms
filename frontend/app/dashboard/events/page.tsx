@@ -35,6 +35,8 @@ import { toast } from "sonner"
 import { useEvents, useDeleteEvent, useDuplicateEvent } from "@/lib/query/hooks/useEvents"
 import { useEventAnalyticsMap } from "@/lib/query/hooks/useEventAnalyticsMap"
 import { getStatusColor, copyFormUrl } from "@/lib/event-utils"
+import { useMe } from "@/lib/query/hooks/useUser"
+import { useMembers } from "@/lib/query/hooks/useMembers"
 
 export default function EventsPage() {
     const [searchTerm, setSearchTerm] = useState("")
@@ -51,6 +53,12 @@ export default function EventsPage() {
     const { data: events = [], isLoading } = useEvents()
     const { analyticsMap, isLoading: isAnalyticsLoading } = useEventAnalyticsMap(events)
     const isAnalyticsLoaded = !isAnalyticsLoading
+
+    // Role guard — hide create actions from MEMBERs
+    const { data: me } = useMe()
+    const { data: members } = useMembers(me?.organizationId)
+    const myRole = members?.find((m) => m.userId === me?.id)?.role ?? "MEMBER"
+    const canCreate = myRole === "OWNER" || myRole === "ADMIN"
 
     const filteredEvents = events.filter((e) => {
         const matchesSearch = e.title.toLowerCase().includes(searchTerm.toLowerCase())
@@ -178,14 +186,16 @@ export default function EventsPage() {
                     </PopoverContent>
                 </Popover>
 
-                <div>
-                    <Button asChild >
-                        <Link href="/dashboard/create-event">
-                            <Plus className="mr-2 h-4 w-4" />
-                            Create New Event
-                        </Link>
-                    </Button>
-                </div>
+                {canCreate && (
+                    <div>
+                        <Button asChild>
+                            <Link href="/dashboard/create-event">
+                                <Plus className="mr-2 h-4 w-4" />
+                                Create New Event
+                            </Link>
+                        </Button>
+                    </div>
+                )}
             </div>
 
             {/* Event Count */}
@@ -347,7 +357,7 @@ export default function EventsPage() {
                                 ? "Try adjusting your search or filter to see more events."
                                 : "Create your first event to start collecting responses."}
                         </p>
-                        {!searchTerm && statusFilter === "all" && (
+                        {!searchTerm && statusFilter === "all" && canCreate && (
                             <Button asChild>
                                 <Link href="/dashboard/create-event">
                                     <Plus className="mr-2 h-4 w-4" />

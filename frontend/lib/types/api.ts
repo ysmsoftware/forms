@@ -6,6 +6,7 @@ export interface User {
     email: string;
     phone?: string;
     role: UserRole;
+    organizationId?: string;
     createdAt: string;
 }
 

@@ -14,12 +14,20 @@ import { toast } from "sonner"
 import { useEvents } from "@/lib/query/hooks/useEvents"
 import { useEventAnalyticsMap } from "@/lib/query/hooks/useEventAnalyticsMap"
 import { getStatusColor, copyFormUrl } from "@/lib/event-utils"
+import { useMe } from "@/lib/query/hooks/useUser"
+import { useMembers } from "@/lib/query/hooks/useMembers"
 
 export default function Dashboard() {
     const [searchTerm, setSearchTerm] = useState("")
 
     const { data: events = [], isLoading } = useEvents()
     const { analyticsMap, isLoading: isAnalyticsLoading, totalVisits, totalSubmissions } = useEventAnalyticsMap(events)
+
+    // Role guard — determine current user's org role to conditionally show create actions
+    const { data: me } = useMe()
+    const { data: members } = useMembers(me?.organizationId)
+    const myRole = members?.find((m) => m.userId === me?.id)?.role ?? "MEMBER"
+    const canCreate = myRole === "OWNER" || myRole === "ADMIN"
 
     const stats = [
         { title: "Total Events", value: events.length.toString(), icon: FileText, color: "text-blue-600" },
@@ -39,12 +47,18 @@ export default function Dashboard() {
                     <h1 className="text-3xl font-bold tracking-tight">Dashboard</h1>
                     <p className="text-muted-foreground">Welcome back! Here's what's happening with your forms.</p>
                 </div>
-                <Button asChild>
-                    <Link href="/dashboard/create-event">
-                        <Plus className="mr-2 h-4 w-4" />
-                        Create New Event
-                    </Link>
-                </Button>
+                {canCreate ? (
+                    <Button asChild>
+                        <Link href="/dashboard/create-event">
+                            <Plus className="mr-2 h-4 w-4" />
+                            Create New Event
+                        </Link>
+                    </Button>
+                ) : (
+                    <Badge variant="outline" className="text-muted-foreground">
+                        View only
+                    </Badge>
+                )}
             </div>
 
             {/* Stats cards */}

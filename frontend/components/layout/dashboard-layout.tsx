@@ -20,6 +20,8 @@ import { ModeToggle } from "@/components/mode-toggle"
 import { LayoutDashboard, Plus, BarChart3, Settings, Send, Menu, X, FormInput, MessageSquare, LogOut, Award } from "lucide-react"
 import AuthGuard from "@/components/auth-guard"
 import { useAuth } from "@/lib/hooks/useAuth"
+import { useMe } from "@/lib/query/hooks/useUser"
+import { useMembers } from "@/lib/query/hooks/useMembers"
 
 const navigation = [
     { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
@@ -40,6 +42,16 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
     const [sidebarOpen, setSidebarOpen] = useState(false)
     const pathname = usePathname()
     const { user, logout } = useAuth()
+
+    // Role guard — hide admin-only nav items from MEMBERs
+    const { data: me } = useMe()
+    const { data: members } = useMembers(me?.organizationId)
+    const myRole = members?.find((m) => m.userId === me?.id)?.role ?? "MEMBER"
+    const canCreate = myRole === "OWNER" || myRole === "ADMIN"
+
+    const visibleNav = navigation.filter(
+        (item) => item.href !== "/dashboard/create-event" || canCreate
+    )
 
 
 
@@ -63,7 +75,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
                         </div>
                         <nav className="flex flex-col h-[calc(100%-4rem)] px-4 py-4 space-y-4">
                             <div className="flex-1 space-y-1">
-                                {navigation.map((item) => (
+                                {visibleNav.map((item) => (
                                     <Link
                                         key={item.name}
                                         href={item.href}
@@ -115,7 +127,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
                         </Link>
                         <nav className="flex flex-1 flex-col">
                             <ul role="list" className="flex flex-1 flex-col gap-y-2">
-                                {navigation.map((item) => (
+                                {visibleNav.map((item) => (
                                     <li key={item.name}>
                                         <Link
                                             href={item.href}
