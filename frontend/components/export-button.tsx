@@ -12,14 +12,16 @@ import {
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Download, Loader2, CheckCircle2 } from "lucide-react"
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 
 interface ExportButtonProps {
     eventName: string
     onConfirm: () => void
     isExporting: boolean
+    asDropdownItem?: boolean
 }
 
-export function ExportButton({ eventName, onConfirm, isExporting }: ExportButtonProps) {
+export function ExportButton({ eventName, onConfirm, isExporting, asDropdownItem }: ExportButtonProps) {
     const [open, setOpen] = useState(false)
     const wasExporting = useRef(false)
 
@@ -44,8 +46,14 @@ export function ExportButton({ eventName, onConfirm, isExporting }: ExportButton
 
     return (
         <Dialog open={open} onOpenChange={handleOpenChange}>
-            <DialogTrigger asChild>
-                <Button variant="outline" disabled={isExporting} id="export-csv-btn">
+            {asDropdownItem ? (
+                <DropdownMenuItem
+                    onSelect={(e) => {
+                        e.preventDefault()
+                        setOpen(true)
+                    }}
+                    disabled={isExporting}
+                >
                     {isExporting ? (
                         <>
                             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -57,8 +65,24 @@ export function ExportButton({ eventName, onConfirm, isExporting }: ExportButton
                             Export CSV
                         </>
                     )}
-                </Button>
-            </DialogTrigger>
+                </DropdownMenuItem>
+            ) : (
+                <DialogTrigger asChild>
+                    <Button variant="outline" disabled={isExporting} id="export-csv-btn">
+                        {isExporting ? (
+                            <>
+                                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                Exporting…
+                            </>
+                        ) : (
+                            <>
+                                <Download className="mr-2 h-4 w-4" />
+                                Export CSV
+                            </>
+                        )}
+                    </Button>
+                </DialogTrigger>
+            )}
 
             <DialogContent
                 // Prevent closing by clicking backdrop/pressing Escape while exporting

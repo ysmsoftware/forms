@@ -19,7 +19,7 @@ export interface SubmitFormResult {
 // ── Public visitor flow ──────────────────────────────────
 
 export async function loadPublicForm(slug: string): Promise<any> {
-    return publicClient(`/forms/slug/${slug}`);
+    return publicClient(`/submissions/${slug}`);
 }
 
 function getVisitorMeta() {

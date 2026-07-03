@@ -4,6 +4,7 @@ import { createSlug, generateRandomString } from "../utils/slug";
 import { EventResponseDTO } from "../dtos/event/event-response.dto";
 import { toEventResponseDTO } from "../mappers/event.mapper";
 import { ForbiddenError, NotFoundError } from "../errors/http-errors";
+import { redis } from "../config/redis";
 
 export class EventService {
 
@@ -61,6 +62,11 @@ export class EventService {
             } : undefined
         });
 
+        await redis.del(`public:form:${updatedEvent.slug}`);
+        if (event.slug !== updatedEvent.slug) {
+            await redis.del(`public:form:${event.slug}`);
+        }
+
         return toEventResponseDTO(updatedEvent);
     }
 
@@ -93,21 +99,27 @@ export class EventService {
         const event = await this.eventRepository.findById(id);
         if (!event) throw new NotFoundError("No Event found");
         if (event.organizationId !== organizationId) throw new ForbiddenError("Unauthorized access");
-        return toEventResponseDTO(await this.eventRepository.publish(id));
+        const published = await this.eventRepository.publish(id);
+        await redis.del(`public:form:${published.slug}`);
+        return toEventResponseDTO(published);
     }
 
     async closeEvent(id: string, organizationId: string): Promise<EventResponseDTO> {
         const event = await this.eventRepository.findById(id);
         if (!event) throw new NotFoundError("No Event found");
         if (event.organizationId !== organizationId) throw new ForbiddenError("Unauthorized access");
-        return toEventResponseDTO(await this.eventRepository.close(id));
+        const closed = await this.eventRepository.close(id);
+        await redis.del(`public:form:${closed.slug}`);
+        return toEventResponseDTO(closed);
     }
 
     async deleteEvent(id: string, organizationId: string): Promise<EventResponseDTO> {
         const event = await this.eventRepository.findById(id);
         if (!event) throw new NotFoundError(`No Event found`);
         if (event.organizationId !== organizationId) throw new ForbiddenError("Unauthorized access");
-        return toEventResponseDTO(await this.eventRepository.markAsDeleted(id));
+        const deleted = await this.eventRepository.markAsDeleted(id);
+        await redis.del(`public:form:${deleted.slug}`);
+        return toEventResponseDTO(deleted);
     }
 
     async duplicateEvent(id: string, organizationId: string, newTitle: string): Promise<EventResponseDTO> {

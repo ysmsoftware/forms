@@ -514,11 +514,6 @@ export default function PublicForm() {
                         <CardTitle className="text-2xl">Form Not Found</CardTitle>
                         <CardDescription>This form is no longer available or the link is incorrect.</CardDescription>
                     </CardHeader>
-                    <CardContent className="text-center">
-                        <Button asChild variant="outline">
-                            <Link href="/">Back to Home</Link>
-                        </Button>
-                    </CardContent>
                 </Card>
             </div>
         )
@@ -543,9 +538,6 @@ export default function PublicForm() {
                                 The event <strong>{eventTitle}</strong> is currently not accepting new submissions.
                             </p>
                         )}
-                        <Button asChild variant="outline">
-                            <Link href="/">Back to Home</Link>
-                        </Button>
                     </CardContent>
                 </Card>
             </div>

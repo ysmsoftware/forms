@@ -48,7 +48,7 @@ export class SubmissionService {
 
         // Cache miss - fetch from database
         const event = await this.eventRepo.findBySlug(slug);
-        if (!event || event.status !== "ACTIVE") {
+        if (!event || (event.status !== "ACTIVE" && event.status !== "CLOSED")) {
             throw new NotFoundError("Event not found or inactive");
         }
 
@@ -77,7 +77,7 @@ export class SubmissionService {
         const { slug, visitor } = input
 
         const event = await this.eventRepo.findBySlug(slug);
-        if (!event || event.status !== "ACTIVE") {
+        if (!event || (event.status !== "ACTIVE" && event.status !== "CLOSED")) {
             throw new NotFoundError("Event not found or inactive");
         }
 
@@ -118,8 +118,11 @@ export class SubmissionService {
         const { slug, visitor } = input;
 
         const event = await this.eventRepo.findBySlug(slug);
-        if (!event || event.status !== "ACTIVE") {
+        if (!event || (event.status !== "ACTIVE" && event.status !== "CLOSED")) {
             throw new NotFoundError("Event not found or inactive");
+        }
+        if (event.status === "CLOSED") {
+            throw new BadRequestError("Registration for this event has closed");
         }
 
         const form = await this.formRepo.findByEventId(event.id);
@@ -167,8 +170,11 @@ export class SubmissionService {
         const { slug, visitor, contact, answers } = input;
         // - Resolve event + form
         const event = await this.eventRepo.findBySlug(slug);
-        if (!event || event.status !== "ACTIVE") {
+        if (!event || (event.status !== "ACTIVE" && event.status !== "CLOSED")) {
             throw new NotFoundError("Event not found or inactive");
+        }
+        if (event.status === "CLOSED") {
+            throw new BadRequestError("Registration for this event has closed");
         }
         const form = await this.formRepo.findByEventId(event.id);
         if (!form || !form.publishedAt) {
@@ -445,7 +451,12 @@ export class SubmissionService {
 
     async saveDraft(slug: string, visitorUuid: string, draft: any): Promise<void> {
         const event = await this.eventRepo.findBySlug(slug);
-        if (!event) throw new NotFoundError("Event not found");
+        if (!event || (event.status !== "ACTIVE" && event.status !== "CLOSED")) {
+            throw new NotFoundError("Event not found or inactive");
+        }
+        if (event.status === "CLOSED") {
+            throw new BadRequestError("Registration for this event has closed");
+        }
 
         const form = await this.formRepo.findByEventId(event.id);
         if (!form || !form.publishedAt) {
@@ -489,7 +500,12 @@ export class SubmissionService {
 
     async getDraft(slug: string, visitorUuid: string): Promise<any | null> {
         const event = await this.eventRepo.findBySlug(slug);
-        if (!event) throw new NotFoundError("Form not available");
+        if (!event || (event.status !== "ACTIVE" && event.status !== "CLOSED")) {
+            throw new NotFoundError("Event not found or inactive");
+        }
+        if (event.status === "CLOSED") {
+            throw new BadRequestError("Registration for this event has closed");
+        }
 
         const form = await this.formRepo.findByEventId(event.id);
         if (!form || !form.publishedAt) {

@@ -25,6 +25,7 @@ import { useSubmissionsByEvent } from "@/lib/query/hooks/useSubmissions"
 import { useResolveParams } from "@/lib/query/hooks/useMessages"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 
 // ── Event Templates list ──────────────────────────────────────────────────
 
@@ -206,9 +207,10 @@ function getTemplatePreview(template: string, channel: string, params: Record<st
 interface EventBulkMessageButtonProps {
     eventId: string
     eventTitle?: string
+    asDropdownItem?: boolean
 }
 
-export function EventBulkMessageButton({ eventId, eventTitle }: EventBulkMessageButtonProps) {
+export function EventBulkMessageButton({ eventId, eventTitle, asDropdownItem }: EventBulkMessageButtonProps) {
     const [open, setOpen] = useState(false)
     const [isSending, setIsSending] = useState(false)
 
@@ -319,13 +321,25 @@ export function EventBulkMessageButton({ eventId, eventTitle }: EventBulkMessage
 
     return (
         <>
-            <Button
-                variant="outline"
-                onClick={() => setOpen(true)}
-            >
-                <MessageSquare className="mr-2 h-4 w-4" />
-                Message Submitters
-            </Button>
+            {asDropdownItem ? (
+                <DropdownMenuItem
+                    onSelect={(e) => {
+                        e.preventDefault()
+                        setOpen(true)
+                    }}
+                >
+                    <MessageSquare className="mr-2 h-4 w-4" />
+                    Message Submitters
+                </DropdownMenuItem>
+            ) : (
+                <Button
+                    variant="outline"
+                    onClick={() => setOpen(true)}
+                >
+                    <MessageSquare className="mr-2 h-4 w-4" />
+                    Message Submitters
+                </Button>
+            )}
 
             <Dialog open={open} onOpenChange={setOpen}>
                 <DialogContent className="max-w-4xl max-h-[85vh] flex flex-col p-6">

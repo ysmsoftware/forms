@@ -20,11 +20,29 @@ import {
     FileText,
     CreditCard,
     Award,
+    Lock,
+    MoreVertical,
 } from "lucide-react"
 import Link from "next/link"
 import { toast } from "sonner"
+import {
+    DropdownMenu,
+    DropdownMenuTrigger,
+    DropdownMenuContent,
+    DropdownMenuItem,
+} from "@/components/ui/dropdown-menu"
 
-import { useEvent } from "@/lib/query/hooks/useEvents"
+import { useEvent, useCloseEvent } from "@/lib/query/hooks/useEvents"
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { useEventAnalytics } from "@/lib/query/hooks/useAnalytics"
 import { useSubmissionsByEvent } from "@/lib/query/hooks/useSubmissions"
 import { EventBulkMessageButton } from "@/components/event-bulk-message-button"
@@ -47,9 +65,11 @@ export default function EventDetailPage() {
     const id = params.id as string
 
     const [submissionPage, setSubmissionPage] = useState(0);
+    const [isCloseDialogOpen, setIsCloseDialogOpen] = useState(false);
     const PAGE_SIZE = 20;
 
     const { data: event, isLoading: isLoadingEvent } = useEvent(id)
+    const { mutate: closeEvent, isPending: isClosing } = useCloseEvent(id)
     const { data: analytics, isLoading: isLoadingAnalytics } = useEventAnalytics(id)
     const { data: submissionsResult, isLoading: isLoadingSubmissions, isFetching: isFetchingSubmissions } = useSubmissionsByEvent(id, {
         limit: PAGE_SIZE,
@@ -92,6 +112,18 @@ export default function EventDetailPage() {
             onError: (err: Error) => {
                 toast.error(err.message ?? "Export failed. Please try again.")
             },
+        })
+    }
+
+    const handleCloseEvent = () => {
+        closeEvent(undefined, {
+            onSuccess: () => {
+                toast.success("Event closed successfully.")
+                setIsCloseDialogOpen(false)
+            },
+            onError: (err: any) => {
+                toast.error(err.message ?? "Failed to close event. Please try again.")
+            }
         })
     }
 
@@ -162,29 +194,52 @@ export default function EventDetailPage() {
                     </div>
                 </div>
 
-                <div className="flex flex-wrap gap-2">
-                    <Button variant="outline" onClick={handleCopyUrl}>
-                        <Copy className="mr-2 h-4 w-4" />
-                        Copy Form URL
-                    </Button>
-                    <EventBulkMessageButton eventId={id} eventTitle={event?.title} />
-                    <ExportButton
-                        eventName={event?.title ?? "this event"}
-                        onConfirm={handleExport}
-                        isExporting={isExporting}
-                    />
-                    <Button variant="outline" asChild>
-                        <Link href={`/dashboard/event/${id}/edit`}>
-                            <Edit className="mr-2 h-4 w-4" />
-                            Edit Form
-                        </Link>
-                    </Button>
-                    <Button asChild>
-                        <Link href={`/dashboard/event/${id}/analytics`}>
-                            <BarChart3 className="mr-2 h-4 w-4" />
-                            View Analytics
-                        </Link>
-                    </Button>
+                <div className="flex items-center gap-2">
+                    <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                            <Button variant="outline" size="icon" className="h-9 w-9">
+                                <MoreVertical className="h-4 w-4" />
+                                <span className="sr-only">Actions</span>
+                            </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-56">
+                            <DropdownMenuItem onClick={handleCopyUrl}>
+                                <Copy className="mr-2 h-4 w-4" />
+                                Copy Form URL
+                            </DropdownMenuItem>
+                            <EventBulkMessageButton eventId={id} eventTitle={event?.title} asDropdownItem />
+                            <ExportButton
+                                eventName={event?.title ?? "this event"}
+                                onConfirm={handleExport}
+                                isExporting={isExporting}
+                                asDropdownItem
+                            />
+                            {event?.status === "ACTIVE" && (
+                                <DropdownMenuItem
+                                    className="text-destructive focus:text-destructive focus:bg-destructive/10"
+                                    onSelect={(e) => {
+                                        e.preventDefault()
+                                        setIsCloseDialogOpen(true)
+                                    }}
+                                >
+                                    <Lock className="mr-2 h-4 w-4" />
+                                    Close Event
+                                </DropdownMenuItem>
+                            )}
+                            <DropdownMenuItem asChild>
+                                <Link href={`/dashboard/event/${id}/edit`}>
+                                    <Edit className="mr-2 h-4 w-4" />
+                                    Edit Form
+                                </Link>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem asChild>
+                                <Link href={`/dashboard/event/${id}/analytics`}>
+                                    <BarChart3 className="mr-2 h-4 w-4" />
+                                    View Analytics
+                                </Link>
+                            </DropdownMenuItem>
+                        </DropdownMenuContent>
+                    </DropdownMenu>
                 </div>
             </div>
 
@@ -320,6 +375,29 @@ export default function EventDetailPage() {
                 isLoading={isLoadingExportLogs}
             />
 
+            <AlertDialog
+                open={isCloseDialogOpen}
+                onOpenChange={setIsCloseDialogOpen}
+            >
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>Close Event?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                            Are you sure you want to close this event? Closing the event will stop accepting new form submissions. Users visiting the link will be notified that the event registration is closed. This action is irreversible.
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel disabled={isClosing}>Cancel</AlertDialogCancel>
+                        <AlertDialogAction
+                            className="bg-red-600 hover:bg-red-700 text-white"
+                            disabled={isClosing}
+                            onClick={handleCloseEvent}
+                        >
+                            {isClosing ? "Closing..." : "Close Event"}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
         </div>
     )
 }
