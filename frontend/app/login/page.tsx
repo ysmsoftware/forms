@@ -37,7 +37,8 @@ type LoginValues = z.infer<typeof loginSchema>;
 
 function LoginForm() {
     const searchParams = useSearchParams();
-    const callbackUrl = searchParams.get("callbackUrl") ?? "/dashboard";
+    const inviteToken = searchParams.get("invite_token");
+    const callbackUrl = inviteToken ? `/invite/${inviteToken}` : (searchParams.get("callbackUrl") ?? "/dashboard");
     const { login } = useAuth(callbackUrl);
 
     const form = useForm<LoginValues>({

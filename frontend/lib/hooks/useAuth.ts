@@ -35,25 +35,25 @@ export function useAuth(callbackUrl?: string) {
         [callbackUrl]
     );
 
-    const handleLogout = useCallback(async (): Promise<void> => {
+    const handleLogout = useCallback(async (redirectTo?: string): Promise<void> => {
         try {
             await logout();
         } catch {
             // ignore
         }
-        window.location.href = "/login";
+        window.location.href = redirectTo ?? "/login";
     }, []);
 
     const handleSignup = useCallback(
-        async (name: string, email: string, password: string): Promise<void> => {
-            const res = await signup({ name, email, password });
+        async (name: string, email: string, password: string, inviteToken?: string): Promise<void> => {
+            const res = await signup({ name, email, password, inviteToken });
             if (res?.user) {
-                window.location.href = "/dashboard";
+                window.location.href = callbackUrl ?? "/dashboard";
             } else {
                 await handleLogin(email, password);
             }
         },
-        [handleLogin]
+        [handleLogin, callbackUrl]
     );
 
     return {

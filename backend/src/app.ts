@@ -48,6 +48,7 @@ app.post(
 app.use(cors({
     origin: process.env.ALLOWED_ORIGINS?.split(',') || '*',
     credentials: true,
+    exposedHeaders: ["Content-Disposition", "X-File-Name", "X-Row-Count"],
 }));
 
 app.use(cookieParser());

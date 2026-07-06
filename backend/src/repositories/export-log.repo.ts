@@ -5,12 +5,12 @@ export type ExportLogRecord = ExportLog;
 
 export interface CreateExportLogInput {
     organizationId: string;
-    eventId: string;
-    eventTitle: string;
+    eventId?: string | undefined;
+    eventTitle?: string | undefined;
     exportedByUserId: string;
     exportedByName: string;
     /** jobId is set immediately when the BullMQ job is created */
-    jobId?: string;
+    jobId?: string | undefined;
 }
 
 export interface IExportLogRepository {
@@ -28,8 +28,8 @@ export class ExportLogRepository implements IExportLogRepository {
         return prisma.exportLog.create({
             data: {
                 organizationId: data.organizationId,
-                eventId: data.eventId,
-                eventTitle: data.eventTitle,
+                eventId: data.eventId ?? null,
+                eventTitle: data.eventTitle ?? null,
                 exportedByUserId: data.exportedByUserId,
                 exportedByName: data.exportedByName,
                 jobId: data.jobId ?? null,

@@ -57,8 +57,55 @@ export class ExportService {
             organizationId,
             userId,
             userName,
+            type: "SUBMISSIONS",
             eventTitle: event.title,
             paymentEnabled: event.paymentEnabled,
+        };
+
+        const job = await exportQueue.add("generate-csv", jobData, {
+            jobId: `export-${exportLog.id}`,
+        });
+
+        await this.exportLogRepo.markProcessing(exportLog.id, job.id!);
+
+        return { exportLogId: exportLog.id, jobId: job.id!, status: "PENDING" };
+    }
+
+    async enqueueContactsExport(
+        organizationId: string,
+        userId: string,
+        filters: { search?: string | undefined; eventId?: string | undefined; format?: "csv" | "pdf" | undefined }
+    ): Promise<EnqueueExportResult> {
+        let eventTitle: string | undefined = undefined;
+
+        if (filters.eventId) {
+            const event = await this.eventRepo.findById(filters.eventId);
+            if (!event) throw new NotFoundError("Event not found");
+            if (event.organizationId !== organizationId) throw new ForbiddenError("Unauthorized");
+            eventTitle = event.title;
+        }
+
+        const dbUser = await this.userRepo.findById(userId);
+        const userName = dbUser?.name ?? "unknown";
+
+        const exportLog = await this.exportLogRepo.create({
+            organizationId,
+            eventId: filters.eventId,
+            eventTitle: eventTitle ?? "Contacts Export",
+            exportedByUserId: userId,
+            exportedByName: userName,
+        });
+
+        const jobData: ExportJobData = {
+            exportLogId: exportLog.id,
+            organizationId,
+            userId,
+            userName,
+            type: "CONTACTS",
+            eventId: filters.eventId,
+            eventTitle: eventTitle ?? "Contacts Export",
+            search: filters.search,
+            format: filters.format,
         };
 
         const job = await exportQueue.add("generate-csv", jobData, {

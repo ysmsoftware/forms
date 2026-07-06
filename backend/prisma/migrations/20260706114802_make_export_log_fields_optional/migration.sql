@@ -1,0 +1,3 @@
+-- AlterTable
+ALTER TABLE "ExportLog" ALTER COLUMN "eventId" DROP NOT NULL,
+ALTER COLUMN "eventTitle" DROP NOT NULL;

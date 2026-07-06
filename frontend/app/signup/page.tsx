@@ -27,6 +27,8 @@ import {
     FormMessage,
 } from "@/components/ui/form";
 
+import { useSearchParams } from "next/navigation";
+
 const signupSchema = z
     .object({
         name: z.string().min(3, "Name must be at least 3 characters"),
@@ -42,13 +44,18 @@ const signupSchema = z
 type SignupValues = z.infer<typeof signupSchema>;
 
 function SignupForm() {
-    const { signup } = useAuth();
+    const searchParams = useSearchParams();
+    const inviteToken = searchParams.get("invite_token");
+    const emailParam = searchParams.get("email") || "";
+    const callbackUrl = inviteToken ? `/invite/${inviteToken}` : undefined;
+    
+    const { signup } = useAuth(callbackUrl);
 
     const form = useForm<SignupValues>({
         resolver: zodResolver(signupSchema),
         defaultValues: {
             name: "",
-            email: "",
+            email: emailParam,
             password: "",
             confirmPassword: "",
         },
@@ -56,7 +63,7 @@ function SignupForm() {
 
     const onSubmit = async (values: SignupValues) => {
         try {
-            await signup(values.name, values.email, values.password);
+            await signup(values.name, values.email, values.password, inviteToken || undefined);
         } catch (error) {
             toast.error(
                 error instanceof Error ? error.message : "Signup failed"
@@ -100,6 +107,7 @@ function SignupForm() {
                                                 <Input
                                                     type="email"
                                                     placeholder="you@example.com"
+                                                    readOnly={!!inviteToken}
                                                     {...field}
                                                 />
                                             </FormControl>

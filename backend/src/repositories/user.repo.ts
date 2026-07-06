@@ -1,4 +1,4 @@
-import { User, Role } from "@prisma/client";
+import { User, Role, OrgRole } from "@prisma/client";
 import { prisma, } from "../config/db";
 import logger from "../config/logger";
 
@@ -20,7 +20,21 @@ export interface IUserRepository {
     }): Promise<User>;
 
 
-    findOrgMembership(userId: string): Promise<{ organizationId: string } | null>;
+    createUserWithInvite(data: {
+        name: string;
+        email: string;
+        passwordHash: string;
+        orgId: string;
+        role: "ADMIN" | "MEMBER";
+    }): Promise<User>;
+
+    /** Pass organizationId to check membership in a specific org; omit to get the earliest-joined active membership. */
+    findOrgMembership(userId: string, organizationId?: string): Promise<{ organizationId: string } | null>;
+    findOrgMemberships(userId: string): Promise<Array<{
+        organizationId: string;
+        role: OrgRole;
+        organization: { id: string; name: string; slug: string };
+    }>>;
     findByEmail(email: string): Promise<User | null>;
     findById(id: string): Promise<User | null>;
 
@@ -28,6 +42,34 @@ export interface IUserRepository {
 }
 
 export class UserRepository implements IUserRepository {
+
+    async createUserWithInvite(data: {
+        name: string;
+        email: string;
+        passwordHash: string;
+        orgId: string;
+        role: "ADMIN" | "MEMBER";
+    }): Promise<User> {
+        return prisma.$transaction(async (tx) => {
+            const user = await tx.user.create({
+                data: {
+                    name: data.name,
+                    email: data.email,
+                    passwordHash: data.passwordHash
+                },
+            });
+
+            await tx.organizationMember.upsert({
+                where: {
+                    organizationId_userId: { organizationId: data.orgId, userId: user.id },
+                },
+                update: { isActive: true, role: data.role },
+                create: { organizationId: data.orgId, userId: user.id, role: data.role },
+            });
+
+            return user;
+        });
+    }
 
     async createUserWithOrg(data: {
         name: string;
@@ -81,12 +123,25 @@ export class UserRepository implements IUserRepository {
         return prisma.user.create({ data, })
     }
 
-    async findOrgMembership(userId: string): Promise<{ organizationId: string } | null> {
+    async findOrgMembership(userId: string, organizationId?: string): Promise<{ organizationId: string } | null> {
         const member = await prisma.organizationMember.findFirst({
-            where: { userId, isActive: true },
+            where: { userId, isActive: true, ...(organizationId ? { organizationId } : {}) },
+            orderBy: { joinedAt: "asc" },
             select: { organizationId: true }
         })
         return member ?? null;
+    }
+
+    async findOrgMemberships(userId: string) {
+        return prisma.organizationMember.findMany({
+            where: { userId, isActive: true },
+            select: {
+                organizationId: true,
+                role: true,
+                organization: { select: { id: true, name: true, slug: true } },
+            },
+            orderBy: { joinedAt: "asc" },
+        });
     }
 
 

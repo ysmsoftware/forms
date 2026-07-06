@@ -51,6 +51,7 @@ import { format } from "date-fns"
 import { SubmissionTable } from "@/components/submission-table"
 import { ExportButton } from "@/components/export-button"
 import { ExportLogTable } from "@/components/export-log-table"
+import { useCurrentRole } from "@/lib/hooks/useCurrentRole"
 
 const statusColor: Record<string, string> = {
     DRAFT: "bg-yellow-100 text-yellow-800 border-yellow-200",
@@ -68,6 +69,9 @@ export default function EventDetailPage() {
     const [isCloseDialogOpen, setIsCloseDialogOpen] = useState(false);
     const PAGE_SIZE = 20;
 
+    const { role } = useCurrentRole()
+    const canManage = role === "OWNER" || role === "ADMIN"
+
     const { data: event, isLoading: isLoadingEvent } = useEvent(id)
     const { mutate: closeEvent, isPending: isClosing } = useCloseEvent(id)
     const { data: analytics, isLoading: isLoadingAnalytics } = useEventAnalytics(id)
@@ -80,7 +84,7 @@ export default function EventDetailPage() {
 
     // Export
     const { mutate: triggerExport, isPending: isExporting } = useExportSubmissions(id)
-    const { data: exportLogs = [], isLoading: isLoadingExportLogs } = useExportLogs(id)
+    const { data: exportLogs = [], isLoading: isLoadingExportLogs } = useExportLogs(id, canManage)
 
     const totalCount = submissionsResult?.total ?? 0;
 
@@ -370,10 +374,12 @@ export default function EventDetailPage() {
             />
 
             {/* ─── SECTION E — Export History ──────── */}
-            <ExportLogTable
-                logs={exportLogs}
-                isLoading={isLoadingExportLogs}
-            />
+            {canManage && (
+                <ExportLogTable
+                    logs={exportLogs}
+                    isLoading={isLoadingExportLogs}
+                />
+            )}
 
             <AlertDialog
                 open={isCloseDialogOpen}

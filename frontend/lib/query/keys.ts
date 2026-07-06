@@ -40,6 +40,7 @@ export const queryKeys = {
     // User
     user: {
         me: ["user", "me"] as const,
+        myOrgs: ["user", "myOrgs"] as const,
     },
 
     messages: {
@@ -68,6 +69,15 @@ export const queryKeys = {
     // Exports
     exports: {
         logs: (eventId: string) => ["exports", "logs", eventId] as const,
+    },
+    // Members & Invites
+    members: {
+        all: ["members"] as const,
+        list: (orgId: string) => ["members", "list", orgId] as const,
+        invites: (orgId: string) => ["members", "invites", orgId] as const,
+    },
+    invites: {
+        byToken: (token: string) => ["invites", "token", token] as const,
     },
 
 } as const

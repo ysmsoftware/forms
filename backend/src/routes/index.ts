@@ -11,6 +11,8 @@ import messageRouter from './message.routes';
 import contactRouter from './contact.routes';
 import tagRouter from './tag.routes';
 import exportRouter from './export.routes';
+import orgRouter from './org.routes';
+import inviteRouter from './invite.routes';
 
 const router = Router();
 
@@ -26,5 +28,7 @@ router.use("/messages", messageRouter);
 router.use("/contacts", contactRouter);
 router.use("/tags", tagRouter );
 router.use("/exports", exportRouter);
+router.use("/orgs", orgRouter);
+router.use("/invites", inviteRouter);
 
 export default router;

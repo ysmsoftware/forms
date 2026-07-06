@@ -666,8 +666,8 @@ enum ExportStatus {
 model ExportLog {
   id                 String       @id @default(uuid())
   organizationId     String
-  eventId            String
-  eventTitle         String
+  eventId            String?
+  eventTitle         String?
   exportedByUserId   String
   exportedByName     String
   exportedAt         DateTime     @default(now())
@@ -679,7 +679,7 @@ model ExportLog {
   errorMessage       String?      @db.Text
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  event        Event        @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  event        Event?       @relation(fields: [eventId], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
   @@index([eventId])

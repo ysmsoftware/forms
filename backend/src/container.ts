@@ -38,6 +38,9 @@ import { TagController } from "./controllers/tag.controller";
 import { ExportLogRepository } from "./repositories/export-log.repo";
 import { ExportService } from "./services/export.service";
 import { ExportController } from "./controllers/export.controller";
+import { OrgRepository } from "./repositories/org.repo";
+import { OrgService } from "./services/org.service";
+import { OrgController } from "./controllers/org.controller";
 
 
 // Repositories
@@ -53,6 +56,7 @@ const submissionRepo = new SubmissionsRepository();
 const tagRepo = new TagRepository();
 const userRepo = new UserRepository();
 const exportLogRepo = new ExportLogRepository();
+const orgRepo = new OrgRepository();
 
 // Providers
 const Razorpay = new RazorpayProvider()
@@ -71,6 +75,7 @@ const paymentService = new PaymentService(paymentRepo, eventRepo, submissionRepo
 const submissionsService = new SubmissionService(submissionRepo, formRepo, eventRepo, contactRepo, fileRepo);
 const tagService = new TagService(tagRepo, contactRepo);
 const exportService = new ExportService(eventRepo, exportLogRepo, userRepo);
+const orgService = new OrgService(orgRepo, userRepo, authService);
 
 
 // Controllers
@@ -86,3 +91,4 @@ export const paymentController = new PaymentController(paymentService);
 export const submissionController = new SubmissionController(submissionsService);
 export const tagController = new TagController(tagService);
 export const exportController = new ExportController(exportService);
+export const orgController = new OrgController(orgService);

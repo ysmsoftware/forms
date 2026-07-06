@@ -20,12 +20,15 @@ export const EXPORT_QUEUE_NAME = "export-queue";
 
 export interface ExportJobData {
     exportLogId: string;
-    eventId: string;
     organizationId: string;
     userId: string;
     userName: string;
-    eventTitle: string;
-    paymentEnabled: boolean;
+    type: "SUBMISSIONS" | "CONTACTS";
+    eventId?: string | undefined;
+    eventTitle?: string | undefined;
+    paymentEnabled?: boolean | undefined;
+    search?: string | undefined;
+    format?: "csv" | "pdf" | undefined;
 }
 
 export const exportQueue = new Queue<ExportJobData>(EXPORT_QUEUE_NAME, {

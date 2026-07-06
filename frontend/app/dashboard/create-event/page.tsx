@@ -38,13 +38,14 @@ import {
     Loader2,
 } from "lucide-react"
 import { FormPreviewModal } from "@/components/form-preview-modal"
+import RoleGuard from "@/components/role-guard"
 import { PublishSuccessModal } from "@/components/publish-success-modal"
 import { PatternBuilder } from "@/components/pattern-builder"
 import { toast } from "sonner"
 import { useFormBuilder, FIELD_TYPES, type LocalField, type LocalStep } from "@/lib/hooks/useFormBuilder"
 
 
-export default function CreateEvent() {
+function CreateEvent() {
     const qc = useQueryClient()
     const [currentStep, setCurrentStep] = useState(1)
     const editRef = useRef<HTMLDivElement>(null)
@@ -855,5 +856,13 @@ export default function CreateEvent() {
                 eventTitle={eventData.title}
             />
         </div>
+    )
+}
+
+export default function CreateEventPage() {
+    return (
+        <RoleGuard allowedRoles={["OWNER", "ADMIN"]} pageLevel>
+            <CreateEvent />
+        </RoleGuard>
     )
 }

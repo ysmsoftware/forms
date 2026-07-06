@@ -26,9 +26,12 @@ function forceLogout(): void {
     if (typeof window === "undefined") return;
     if (isRedirecting) return;          // ← already redirecting, don't fire again
 
-    // Don't redirect if we're already on a public auth page
+    // Don't redirect if we're already on a public auth page (including the
+    // invite acceptance page, which must be able to render its own
+    // "log in" / "sign up" CTAs for logged-out visitors instead of being
+    // hijacked to a bare /login that drops the invite token).
     const path = window.location.pathname;
-    if (path === "/login" || path === "/signup") return;
+    if (path === "/login" || path === "/signup" || path.startsWith("/invite/")) return;
 
     isRedirecting = true;
     window.location.href = "/login";

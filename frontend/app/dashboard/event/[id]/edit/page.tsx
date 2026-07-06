@@ -58,11 +58,12 @@ import { getStatusColor } from "@/lib/event-utils"
 import { useFormBuilder, FIELD_TYPES, type LocalField, type LocalStep } from "@/lib/hooks/useFormBuilder"
 import { PatternBuilder } from "@/components/pattern-builder"
 import { useUploadFileAdmin } from "@/lib/query/hooks/useFiles"
+import RoleGuard from "@/components/role-guard"
 
 
 const TEMPLATE_TYPES = ["COMPLETION", "ACHIEVEMENT", "WORKSHOP", "INTERNSHIP", "APPOINTMENT"] as const
 
-export default function EditEventPage() {
+function EditEventPage() {
     const qc = useQueryClient()
     const params = useParams()
     const router = useRouter()
@@ -918,5 +919,13 @@ export default function EditEventPage() {
                 </AlertDialogContent>
             </AlertDialog>
         </>
+    )
+}
+
+export default function EditEventPageGuarded() {
+    return (
+        <RoleGuard allowedRoles={["OWNER", "ADMIN"]} pageLevel>
+            <EditEventPage />
+        </RoleGuard>
     )
 }
