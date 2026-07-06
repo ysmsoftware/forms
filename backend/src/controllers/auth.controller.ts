@@ -2,32 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import { AuthService } from "../services/auth.service";
 import logger from "../config/logger";
 import { success } from "zod";
-
-const IS_PROD = process.env.NODE_ENV === "production";
-
-
-
-const ACCESS_COOKIE_OPTIONS = {
-    httpOnly: true,
-    secure: IS_PROD,
-    sameSite: "lax" as const,
-    maxAge: 30 * 60 * 1000,     // 30 min TTL
-    path: "/",
-}
-
-const REFRESH_COOKIE_OPTIONS = {
-    httpOnly: true,
-    secure: IS_PROD,
-    sameSite: "lax" as const,
-    maxAge: 7 * 24 * 60 * 60 * 1000,     // 7 days TTL
-    path: "/api/auth/refresh",
-}
-
-
-function clearAuthCookies(res: Response) {
-    res.clearCookie("accessToken", { path: "/" });
-    res.clearCookie("refreshToken", { path: "/api/auth/refresh" });
-}
+import { setAuthCookies, clearAuthCookies } from "../utils/cookies";
 
 export class AuthController {
 
@@ -38,8 +13,7 @@ export class AuthController {
             logger.info(`[auth] Signup attempt: ${req.body.email}`);
             const result = await this.authService.signup(req.body);
 
-            res.cookie("accessToken", result.accessToken, ACCESS_COOKIE_OPTIONS);
-            res.cookie("refreshToken", result.refreshToken, REFRESH_COOKIE_OPTIONS);
+            setAuthCookies(res, result.accessToken, result.refreshToken);
 
             res.status(201).json({ success: true, data: result });
         } catch (error) {
@@ -51,8 +25,7 @@ export class AuthController {
         try {
             const result = await this.authService.login(req.body);
 
-            res.cookie("accessToken", result.accessToken, ACCESS_COOKIE_OPTIONS);
-            res.cookie("refreshToken", result.refreshToken, REFRESH_COOKIE_OPTIONS);
+            setAuthCookies(res, result.accessToken, result.refreshToken);
 
             res.status(200).json({ success: true, data: result });
         } catch (error) {
@@ -62,8 +35,35 @@ export class AuthController {
 
     me = async (req: Request, res: Response, next: NextFunction) => {
         try {
-            const user = await this.authService.getMe(req.user!.id);
+            const user = await this.authService.getMe(req.user!.id, req.user!.organizationId);
             res.status(200).json({ success: true, data: user });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    // Lists every org the caller belongs to, for the org switcher UI
+    myOrgs = async (req: Request, res: Response, next: NextFunction) => {
+        try {
+            const orgs = await this.authService.listMyOrgs(req.user!.id, req.user!.organizationId);
+            res.status(200).json({ success: true, data: orgs });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    // Switches the caller's active session to a different org they belong to
+    switchOrg = async (req: Request, res: Response, next: NextFunction) => {
+        try {
+            const { organizationId } = req.body;
+            if (!organizationId) {
+                return res.status(400).json({ success: false, message: "organizationId is required" });
+            }
+
+            const tokens = await this.authService.switchOrg(req.user!.id, organizationId);
+            setAuthCookies(res, tokens.accessToken, tokens.refreshToken);
+
+            res.status(200).json({ success: true, data: { organizationId } });
         } catch (error) {
             next(error);
         }
@@ -91,8 +91,7 @@ export class AuthController {
             }
             const tokens = await this.authService.refreshTokens(incomingRefreshToken);
 
-            res.cookie("accessToken", tokens.accessToken, ACCESS_COOKIE_OPTIONS);
-            res.cookie("refreshToken", tokens.refreshToken, REFRESH_COOKIE_OPTIONS);
+            setAuthCookies(res, tokens.accessToken, tokens.refreshToken);
 
             res.status(200).json({ success: true, data: tokens });
         } catch (error) {

@@ -128,6 +128,23 @@ export async function enqueueExportSubmissions(
 }
 
 /**
+ * Enqueues a CSV export for contacts.
+ */
+export async function enqueueExportContacts(
+    params?: { search?: string; eventId?: string; format?: "csv" | "pdf" }
+): Promise<EnqueueExportResponse> {
+    const searchParams = new URLSearchParams();
+    if (params?.search) searchParams.append("search", params.search);
+    if (params?.eventId) searchParams.append("eventId", params.eventId);
+    if (params?.format) searchParams.append("format", params.format);
+    const queryStr = searchParams.toString();
+    const url = `/exports/admin/contacts/export${queryStr ? `?${queryStr}` : ""}`;
+    return apiClient<EnqueueExportResponse>(url, {
+        method: "POST",
+    });
+}
+
+/**
  * Fetches the status of an export job.
  */
 export async function getExportStatus(

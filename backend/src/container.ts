@@ -75,7 +75,7 @@ const paymentService = new PaymentService(paymentRepo, eventRepo, submissionRepo
 const submissionsService = new SubmissionService(submissionRepo, formRepo, eventRepo, contactRepo, fileRepo);
 const tagService = new TagService(tagRepo, contactRepo);
 const exportService = new ExportService(eventRepo, exportLogRepo, userRepo);
-const orgService = new OrgService(orgRepo, userRepo);
+const orgService = new OrgService(orgRepo, userRepo, authService);
 
 
 // Controllers

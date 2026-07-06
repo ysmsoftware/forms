@@ -234,12 +234,14 @@ export default function EventsPage() {
                                                         View Public Form
                                                     </a>
                                                 </DropdownMenuItem>
-                                                <DropdownMenuItem asChild>
-                                                    <Link href={`/dashboard/event/${event.id}/edit`} className="flex items-center gap-2">
-                                                        <Edit className="h-4 w-4" />
-                                                        Edit Form
-                                                    </Link>
-                                                </DropdownMenuItem>
+                                                {canCreate && (
+                                                    <DropdownMenuItem asChild>
+                                                        <Link href={`/dashboard/event/${event.id}/edit`} className="flex items-center gap-2">
+                                                            <Edit className="h-4 w-4" />
+                                                            Edit Form
+                                                        </Link>
+                                                    </DropdownMenuItem>
+                                                )}
                                                 <DropdownMenuItem asChild>
                                                     <Link href={`/dashboard/event/${event.id}`} className="flex items-center gap-2">
                                                         <ListChecks className="h-4 w-4" />
@@ -253,25 +255,31 @@ export default function EventsPage() {
                                                     <Copy className="h-4 w-4" />
                                                     Copy URL
                                                 </DropdownMenuItem>
-                                                <DropdownMenuItem
-                                                    className="flex items-center gap-2 cursor-pointer"
-                                                    onClick={() => {
-                                                        const copyName = `${event.title} (copy)`
-                                                        setDuplicateName(copyName)
-                                                        setDuplicateTarget({ id: event.id, title: copyName })
-                                                    }}
-                                                >
-                                                    <Copy className="h-4 w-4" />
-                                                    Duplicate
-                                                </DropdownMenuItem>
-                                                <DropdownMenuSeparator />
-                                                <DropdownMenuItem
-                                                    className="flex items-center gap-2 text-red-600 focus:text-red-600 focus:bg-red-50 dark:focus:bg-red-950/30 cursor-pointer"
-                                                    onClick={() => setDeleteConfirmId(event.id)}
-                                                >
-                                                    <Trash2 className="h-4 w-4" />
-                                                    Delete
-                                                </DropdownMenuItem>
+                                                {canCreate && (
+                                                    <DropdownMenuItem
+                                                        className="flex items-center gap-2 cursor-pointer"
+                                                        onClick={() => {
+                                                            const copyName = `${event.title} (copy)`
+                                                            setDuplicateName(copyName)
+                                                            setDuplicateTarget({ id: event.id, title: copyName })
+                                                        }}
+                                                    >
+                                                        <Copy className="h-4 w-4" />
+                                                        Duplicate
+                                                    </DropdownMenuItem>
+                                                )}
+                                                {canCreate && (
+                                                    <>
+                                                        <DropdownMenuSeparator />
+                                                        <DropdownMenuItem
+                                                            className="flex items-center gap-2 text-red-600 focus:text-red-600 focus:bg-red-50 dark:focus:bg-red-950/30 cursor-pointer"
+                                                            onClick={() => setDeleteConfirmId(event.id)}
+                                                        >
+                                                            <Trash2 className="h-4 w-4" />
+                                                            Delete
+                                                        </DropdownMenuItem>
+                                                    </>
+                                                )}
                                             </DropdownMenuContent>
                                         </DropdownMenu>
                                     </div>

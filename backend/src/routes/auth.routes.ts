@@ -47,6 +47,8 @@ router.post("/signup",  authLimiter, validate(signupSchema), authController.sign
 router.post("/login",   authLimiter, validate(loginSchema),  authController.login);
 router.post("/refresh",                                       authController.refresh);
 router.get("/me",       authMiddleware,                       authController.me);
+router.get("/my-orgs",  authMiddleware,                       authController.myOrgs);
+router.post("/switch-org", authMiddleware,                    authController.switchOrg);
 router.post("/logout",  authMiddleware,                       authController.logout);
 router.post("/forgot-password", passwordResetLimiter, authController.forgotPassword);
 router.post("/reset-password", passwordResetLimiter, authController.resetPassword);

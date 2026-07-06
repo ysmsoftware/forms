@@ -17,6 +17,7 @@ import {
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { ModeToggle } from "@/components/mode-toggle"
+import { OrgSwitcher } from "@/components/org-switcher"
 import { LayoutDashboard, Plus, BarChart3, Settings, Send, Menu, X, FormInput, MessageSquare, LogOut, Award } from "lucide-react"
 import AuthGuard from "@/components/auth-guard"
 import { useAuth } from "@/lib/hooks/useAuth"
@@ -179,6 +180,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
                         <div className="flex flex-1 gap-x-4 self-stretch lg:gap-x-6">
                             <div className="flex flex-1" />
                             <div className="flex items-center gap-x-4 lg:gap-x-6">
+                                <OrgSwitcher />
                                 <ModeToggle />
                                 <DropdownMenu>
                                     <DropdownMenuTrigger asChild>

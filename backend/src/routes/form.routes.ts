@@ -1,14 +1,17 @@
 import { Router } from "express";
 import { formController } from "../container";
 import { authenticatedOrgMiddleware } from "../middlewares/authenticated-org.middleware";
+import { requireOrgRole } from "../middlewares/require-role.middleware";
 import { validate } from "../middlewares/validate.middleware";
 import {
     createFormSchema,
     updateFormSchema,
 } from "../validators/form.schema";
+import { OrgRole } from "@prisma/client";
 
 const router = Router();
 
+const canManage = requireOrgRole(OrgRole.OWNER, OrgRole.ADMIN);
 
 // ADMIN / AUTHENTICATED
 
@@ -16,6 +19,7 @@ const router = Router();
 router.post(
     "/event/:eventId",
     authenticatedOrgMiddleware,
+    canManage,
     validate(createFormSchema),
     formController.createForm
 );
@@ -24,6 +28,7 @@ router.post(
 router.put(
     "/event/:eventId",
     authenticatedOrgMiddleware,
+    canManage,
     validate(updateFormSchema),
     formController.upsertForm
 );
@@ -53,6 +58,7 @@ router.get(
 router.post(
     "/:formId/publish",
     authenticatedOrgMiddleware,
+    canManage,
     formController.publishForm
 );
 
@@ -60,6 +66,7 @@ router.post(
 router.delete(
     "/:formId",
     authenticatedOrgMiddleware,
+    canManage,
     formController.deleteForm
 );
 

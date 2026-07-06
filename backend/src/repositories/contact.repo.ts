@@ -1,10 +1,15 @@
-import { Contact, ContactTag, ContactEvent, Tag } from "@prisma/client";
+import { Contact, ContactTag, ContactEvent, Tag, Event } from "@prisma/client";
 import { prisma } from "../config/db";
 
 // Rich contact type returned by listContacts — includes tags and linked events
 export type ContactWithRelations = Contact & {
     tags: (ContactTag & { tag: Tag })[];
     contactEvents: Pick<ContactEvent, 'eventId' | 'source'>[];
+};
+
+export type ContactForExport = Contact & {
+    tags: (ContactTag & { tag: Tag })[];
+    contactEvents: (ContactEvent & { event: Event })[];
 };
 
 export interface IContactRepository {
@@ -66,6 +71,12 @@ export interface IContactRepository {
     }): Promise<ContactWithRelations[]>;
 
     countContacts(organizationId: string, search?: string): Promise<number>;
+
+    findContactsForExport(params: {
+        organizationId: string;
+        search?: string;
+        eventId?: string;
+    }): Promise<ContactForExport[]>;
 
 }
 
@@ -257,6 +268,41 @@ export class ContactRepository implements IContactRepository {
                 })
             }
         })
+    }
+
+    async findContactsForExport(params: {
+        organizationId: string;
+        search?: string | undefined;
+        eventId?: string | undefined;
+    }): Promise<ContactForExport[]> {
+        const { organizationId, search, eventId } = params;
+        return await prisma.contact.findMany({
+            where: {
+                organizationId,
+                isDeleted: false,
+                ...(search && {
+                    OR: [
+                        { name: { contains: search, mode: 'insensitive' } },
+                        { email: { contains: search, mode: 'insensitive' } },
+                        { phone: { contains: search, mode: 'insensitive' } },
+                    ],
+                }),
+                ...(eventId && {
+                    contactEvents: {
+                        some: { eventId }
+                    }
+                })
+            },
+            include: {
+                tags: {
+                    include: { tag: true }
+                },
+                contactEvents: {
+                    include: { event: true }
+                }
+            },
+            orderBy: { createdAt: "desc" }
+        });
     }
 
 }

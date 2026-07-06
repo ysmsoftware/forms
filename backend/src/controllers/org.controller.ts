@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { OrgService } from "../services/org.service";
+import { setAuthCookies } from "../utils/cookies";
 
 export class OrgController {
     constructor(private orgService: OrgService) {}
@@ -106,7 +107,11 @@ export class OrgController {
     acceptInvite = async (req: Request, res: Response, next: NextFunction) => {
         try {
             const result = await this.orgService.acceptInvite(req.params.token as string, req.user!.id);
-            res.status(200).json({ success: true, data: result });
+            setAuthCookies(res, result.accessToken, result.refreshToken);
+            res.status(200).json({
+                success: true,
+                data: { orgId: result.orgId, orgName: result.orgName },
+            });
         } catch (error) {
             next(error);
         }

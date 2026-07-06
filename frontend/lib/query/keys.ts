@@ -40,6 +40,7 @@ export const queryKeys = {
     // User
     user: {
         me: ["user", "me"] as const,
+        myOrgs: ["user", "myOrgs"] as const,
     },
 
     messages: {

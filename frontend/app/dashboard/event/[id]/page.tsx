@@ -33,6 +33,7 @@ import { format } from "date-fns"
 import { SubmissionTable } from "@/components/submission-table"
 import { ExportButton } from "@/components/export-button"
 import { ExportLogTable } from "@/components/export-log-table"
+import { useCurrentRole } from "@/lib/hooks/useCurrentRole"
 
 const statusColor: Record<string, string> = {
     DRAFT: "bg-yellow-100 text-yellow-800 border-yellow-200",
@@ -49,6 +50,9 @@ export default function EventDetailPage() {
     const [submissionPage, setSubmissionPage] = useState(0);
     const PAGE_SIZE = 20;
 
+    const { role } = useCurrentRole()
+    const canManage = role === "OWNER" || role === "ADMIN"
+
     const { data: event, isLoading: isLoadingEvent } = useEvent(id)
     const { data: analytics, isLoading: isLoadingAnalytics } = useEventAnalytics(id)
     const { data: submissionsResult, isLoading: isLoadingSubmissions, isFetching: isFetchingSubmissions } = useSubmissionsByEvent(id, {
@@ -60,7 +64,7 @@ export default function EventDetailPage() {
 
     // Export
     const { mutate: triggerExport, isPending: isExporting } = useExportSubmissions(id)
-    const { data: exportLogs = [], isLoading: isLoadingExportLogs } = useExportLogs(id)
+    const { data: exportLogs = [], isLoading: isLoadingExportLogs } = useExportLogs(id, canManage)
 
     const totalCount = submissionsResult?.total ?? 0;
 
@@ -167,18 +171,22 @@ export default function EventDetailPage() {
                         <Copy className="mr-2 h-4 w-4" />
                         Copy Form URL
                     </Button>
-                    <EventBulkMessageButton eventId={id} eventTitle={event?.title} />
-                    <ExportButton
-                        eventName={event?.title ?? "this event"}
-                        onConfirm={handleExport}
-                        isExporting={isExporting}
-                    />
-                    <Button variant="outline" asChild>
-                        <Link href={`/dashboard/event/${id}/edit`}>
-                            <Edit className="mr-2 h-4 w-4" />
-                            Edit Form
-                        </Link>
-                    </Button>
+                    {canManage && <EventBulkMessageButton eventId={id} eventTitle={event?.title} />}
+                    {canManage && (
+                        <ExportButton
+                            eventName={event?.title ?? "this event"}
+                            onConfirm={handleExport}
+                            isExporting={isExporting}
+                        />
+                    )}
+                    {canManage && (
+                        <Button variant="outline" asChild>
+                            <Link href={`/dashboard/event/${id}/edit`}>
+                                <Edit className="mr-2 h-4 w-4" />
+                                Edit Form
+                            </Link>
+                        </Button>
+                    )}
                     <Button asChild>
                         <Link href={`/dashboard/event/${id}/analytics`}>
                             <BarChart3 className="mr-2 h-4 w-4" />
@@ -315,10 +323,12 @@ export default function EventDetailPage() {
             />
 
             {/* ─── SECTION E — Export History ──────── */}
-            <ExportLogTable
-                logs={exportLogs}
-                isLoading={isLoadingExportLogs}
-            />
+            {canManage && (
+                <ExportLogTable
+                    logs={exportLogs}
+                    isLoading={isLoadingExportLogs}
+                />
+            )}
 
         </div>
     )

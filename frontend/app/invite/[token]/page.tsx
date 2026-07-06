@@ -243,7 +243,7 @@ export default function InvitePage({ params }: InvitePageProps) {
                         ) : isAuthenticated && user?.email !== invite.email ? (
                             <CardFooter className="flex flex-col gap-3 px-6 pb-8 pt-4">
                                 <Button
-                                    onClick={() => logout()}
+                                    onClick={() => logout(`/login?invite_token=${token}`)}
                                     className="w-full h-11 flex items-center justify-center gap-2"
                                     variant="outline"
                                 >

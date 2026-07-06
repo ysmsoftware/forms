@@ -10,12 +10,14 @@ import { Textarea } from "@/components/ui/textarea"
 import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog"
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Search, MessageSquare, Phone, Tag as TagIcon, Mail, User, Download, X, Plus, ChevronRight } from "lucide-react"
 import { toast } from "sonner"
 import { useEvents } from "@/lib/query/hooks/useEvents"
 import { useContacts, useTags, useAssignTag, useRemoveTag, useCreateTag } from "@/lib/query/hooks/useContacts"
+import { useExportContacts } from "@/lib/query/hooks/useExport"
 import type { ContactWithRelations } from "@/lib/api/contacts"
 
 const PAGE_SIZE = 20
@@ -23,13 +25,13 @@ const PAGE_SIZE = 20
 /**
  * Sub-component for individual Contact Actions to keep Table clean
  */
-const ContactActions = ({ 
-    contact, 
-    allTags, 
-    onAssign, 
-    onRemove, 
-    onCreateAssign, 
-    onCall 
+const ContactActions = ({
+    contact,
+    allTags,
+    onAssign,
+    onRemove,
+    onCreateAssign,
+    onCall
 }: any) => {
     const [msg, setMsg] = useState("")
     const [selTag, setSelTag] = useState("")
@@ -37,25 +39,6 @@ const ContactActions = ({
 
     return (
         <div className="flex space-x-2">
-            {/* Message Dialog */}
-            <Dialog>
-                <DialogTrigger asChild>
-                    <Button size="sm" variant="outline"><MessageSquare className="h-4 w-4" /></Button>
-                </DialogTrigger>
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>Message {contact.name || "Contact"}</DialogTitle>
-                    </DialogHeader>
-                    <div className="space-y-4">
-                        <Textarea placeholder="Type message..." value={msg} onChange={(e) => setMsg(e.target.value)} />
-                        <div className="flex gap-2">
-                            <Button className="flex-1" onClick={() => { toast.success("Sent!"); setMsg("") }}>Send Email</Button>
-                            {contact.phone && <Button variant="outline" className="flex-1">Send SMS</Button>}
-                        </div>
-                    </div>
-                </DialogContent>
-            </Dialog>
-
             <Button size="sm" variant="outline" onClick={() => onCall(contact.phone)} disabled={!contact.phone}>
                 <Phone className="h-4 w-4" />
             </Button>
@@ -103,15 +86,15 @@ const ContactActions = ({
     )
 }
 
-const ContactTable = memo(({ 
-    contacts, 
-    isLoading, 
-    eventNameMap, 
-    allTags, 
-    actions, 
-    hasNextPage, 
-    isFetchingNextPage, 
-    onLoadMore 
+const ContactTable = memo(({
+    contacts,
+    isLoading,
+    eventNameMap,
+    allTags,
+    actions,
+    hasNextPage,
+    isFetchingNextPage,
+    onLoadMore
 }: any) => {
     const router = useRouter()
 
@@ -132,7 +115,7 @@ const ContactTable = memo(({
                     </TableHeader>
                     <TableBody>
                         {contacts.map((contact: ContactWithRelations) => (
-                            <TableRow 
+                            <TableRow
                                 key={contact.id}
                                 className="cursor-pointer hover:bg-muted/50 transition-colors"
                                 onClick={() => router.push(`/dashboard/contact/${contact.id}`)}
@@ -188,6 +171,9 @@ export default function ContactFollowup() {
     const [debouncedSearch, setDebouncedSearch] = useState("")
     const [eventFilter, setEventFilter] = useState("all")
 
+    const [isExportDialogOpen, setIsExportDialogOpen] = useState(false)
+    const [exportFormat, setExportFormat] = useState<"csv" | "pdf">("csv")
+
     // Search Debounce
     const debounceRef = useRef<any>(null)
     const handleSearchChange = (val: string) => {
@@ -205,6 +191,34 @@ export default function ContactFollowup() {
     const { mutate: assignTag } = useAssignTag()
     const { mutate: removeTag } = useRemoveTag()
     const { mutate: createTag } = useCreateTag()
+    const { mutate: exportContacts, isPending: isExporting } = useExportContacts()
+
+    const handleExport = () => {
+        setIsExportDialogOpen(true)
+    }
+
+    const confirmExport = () => {
+        setIsExportDialogOpen(false)
+        const params: { search?: string; eventId?: string; format?: "csv" | "pdf" } = {
+            format: exportFormat,
+        }
+        if (debouncedSearch) params.search = debouncedSearch
+        if (eventFilter !== "all") params.eventId = eventFilter
+
+        toast.promise(
+            new Promise((resolve, reject) => {
+                exportContacts(params, {
+                    onSuccess: () => resolve(true),
+                    onError: (err) => reject(err),
+                })
+            }),
+            {
+                loading: "Exporting contacts, please wait...",
+                success: "Contacts exported successfully!",
+                error: (err: any) => err?.message || "Failed to export contacts",
+            }
+        )
+    }
 
     // Derived State
     const contacts = useMemo(() => {
@@ -249,12 +263,14 @@ export default function ContactFollowup() {
                         {events.map(e => <SelectItem key={e.id} value={e.id}>{e.title}</SelectItem>)}
                     </SelectContent>
                 </Select>
-                <Button variant="secondary"><Download className="mr-2 h-4 w-4" /> Export</Button>
+                <Button variant="secondary" onClick={handleExport} disabled={isExporting}>
+                    <Download className="mr-2 h-4 w-4" /> {isExporting ? "Exporting..." : "Export"}
+                </Button>
             </div>
 
-            <ContactTable 
+            <ContactTable
                 contacts={contacts}
-                isLoading={isLoading} 
+                isLoading={isLoading}
                 eventNameMap={eventNameMap}
                 allTags={allTags}
                 actions={actions}
@@ -262,6 +278,57 @@ export default function ContactFollowup() {
                 isFetchingNextPage={isFetchingNextPage}
                 onLoadMore={fetchNextPage}
             />
+
+            <Dialog open={isExportDialogOpen} onOpenChange={setIsExportDialogOpen}>
+                <DialogContent className="sm:max-w-[425px]">
+                    <DialogHeader>
+                        <DialogTitle>Export Contacts</DialogTitle>
+                        <DialogDescription>
+                            Select the file format to export your contacts list.
+                        </DialogDescription>
+                    </DialogHeader>
+                    
+                    <div className="py-4">
+                        <RadioGroup
+                            value={exportFormat}
+                            onValueChange={(val) => setExportFormat(val as "csv" | "pdf")}
+                            className="flex flex-col space-y-3"
+                        >
+                            <div className="flex items-center space-x-3 rounded-md border p-3 cursor-pointer hover:bg-accent/50 transition-colors" onClick={() => setExportFormat("csv")}>
+                                <RadioGroupItem value="csv" id="format-csv" />
+                                <div className="space-y-0.5">
+                                    <Label htmlFor="format-csv" className="font-medium cursor-pointer">
+                                        CSV (Comma Separated Values)
+                                    </Label>
+                                    <p className="text-xs text-muted-foreground">
+                                        Best for importing into Excel, Google Sheets, or databases.
+                                    </p>
+                                </div>
+                            </div>
+                            <div className="flex items-center space-x-3 rounded-md border p-3 cursor-pointer hover:bg-accent/50 transition-colors" onClick={() => setExportFormat("pdf")}>
+                                <RadioGroupItem value="pdf" id="format-pdf" />
+                                <div className="space-y-0.5">
+                                    <Label htmlFor="format-pdf" className="font-medium cursor-pointer">
+                                        PDF Document
+                                    </Label>
+                                    <p className="text-xs text-muted-foreground">
+                                        Best for printing or sharing a clean list of contacts.
+                                    </p>
+                                </div>
+                            </div>
+                        </RadioGroup>
+                    </div>
+
+                    <DialogFooter className="gap-2 sm:gap-0">
+                        <Button variant="outline" onClick={() => setIsExportDialogOpen(false)}>
+                            Cancel
+                        </Button>
+                        <Button onClick={confirmExport}>
+                            Export
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </div>
     )
 }

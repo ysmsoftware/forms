@@ -5,7 +5,7 @@ import { SignupInput, LoginInput } from "../validators/auth.schema";
 import { SignupResponseDTO } from "../dtos/auth/signup.dto";
 import { LoginResponseDTO } from "../dtos/auth/login.dto";
 import { toUserResponseDTO } from "../mappers/user.mapper";
-import { ConflictError, UnauthorizedError, NotFoundError, BadRequestError } from "../errors/http-errors";
+import { ConflictError, UnauthorizedError, NotFoundError, BadRequestError, ForbiddenError } from "../errors/http-errors";
 import { UserResponseDTO } from "../dtos/user/user-response.dto";
 import { redis } from "../config/redis";
 import { sign, verify } from "jsonwebtoken";
@@ -17,10 +17,23 @@ import logger from "../config/logger";
 const REFRESH_TTL_SECONDS = 7 * 24 * 60 * 60;
 
 const refreshKey = (userId: string) => `auth:refresh:${userId}`;
+// Persists indefinitely — remembers which org a user was last active in, across logins.
+const lastOrgKey = (userId: string) => `auth:lastOrg:${userId}`;
 
 export class AuthService {
 
     constructor(private userRepository: IUserRepository) {}
+
+    /** Issues a fresh access/refresh token pair scoped to the given org, stores the refresh token as the user's active session, and remembers this org as their last-active one for future logins. */
+    async issueSessionTokens(userId: string, organizationId: string): Promise<{ accessToken: string; refreshToken: string }> {
+        const accessToken = createAccessToken({ userId, organizationId });
+        const refreshToken = createRefreshToken({ userId, organizationId });
+
+        await redis.set(refreshKey(userId), refreshToken, "EX", REFRESH_TTL_SECONDS);
+        await redis.set(lastOrgKey(userId), organizationId);
+
+        return { accessToken, refreshToken };
+    }
 
     async signup(data: SignupInput & { inviteToken?: string }): Promise<SignupResponseDTO> {
         const existing = await this.userRepository.findByEmail(data.email);
@@ -52,10 +65,7 @@ export class AuthService {
             await redis.srem(orgInviteSet, data.inviteToken);
             await redis.del(inviteKeyStr);
 
-            const accessToken  = createAccessToken({ userId: user.id, organizationId: payload.orgId });
-            const refreshToken = createRefreshToken({ userId: user.id, organizationId: payload.orgId });
-
-            await redis.set(refreshKey(user.id), refreshToken, "EX", REFRESH_TTL_SECONDS);
+            const { accessToken, refreshToken } = await this.issueSessionTokens(user.id, payload.orgId);
 
             return { user: toUserResponseDTO(user, payload.orgId), accessToken, refreshToken };
         } else {
@@ -65,10 +75,7 @@ export class AuthService {
                 passwordHash,
             });
 
-            const accessToken  = createAccessToken({ userId: user.id , organizationId });
-            const refreshToken = createRefreshToken({ userId: user.id, organizationId  });
-
-            await redis.set(refreshKey(user.id), refreshToken, "EX", REFRESH_TTL_SECONDS);
+            const { accessToken, refreshToken } = await this.issueSessionTokens(user.id, organizationId);
 
             return { user: toUserResponseDTO(user, organizationId), accessToken, refreshToken };
         }
@@ -81,25 +88,48 @@ export class AuthService {
         const isMatch = await comparePassword(data.password, user.passwordHash);
         if (!isMatch) throw new UnauthorizedError("Invalid credentials");
 
-        const membership = await this.userRepository.findOrgMembership(user.id);
+        // Prefer the org the user was last active in (e.g. after switching or
+        // accepting an invite) over an arbitrary membership, so a multi-org
+        // user consistently lands back where they left off.
+        const lastOrgId = await redis.get(lastOrgKey(user.id));
+        const membership =
+            (lastOrgId && (await this.userRepository.findOrgMembership(user.id, lastOrgId))) ||
+            (await this.userRepository.findOrgMembership(user.id));
         if(!membership) throw new UnauthorizedError("User has no active organization")
 
         const { organizationId } = membership;
 
-        const accessToken  = createAccessToken({ userId: user.id, organizationId });
-        const refreshToken = createRefreshToken({ userId: user.id, organizationId });
-
-        // Overwrite any existing session — one active refresh token per user
-        await redis.set(refreshKey(user.id), refreshToken, "EX", REFRESH_TTL_SECONDS);
+        const { accessToken, refreshToken } = await this.issueSessionTokens(user.id, organizationId);
 
         return { user: toUserResponseDTO(user, organizationId), accessToken, refreshToken };
     }
 
-    async getMe(userId: string): Promise<UserResponseDTO> {
+    // organizationId comes straight from the caller's JWT — it's the org their
+    // current session is actually scoped to. Re-deriving it from the DB here
+    // could silently disagree with the session for a multi-org user.
+    async getMe(userId: string, organizationId?: string): Promise<UserResponseDTO> {
         const user = await this.userRepository.findById(userId);
         if (!user) throw new NotFoundError("User not found");
-        const membership = await this.userRepository.findOrgMembership(userId);
-        return toUserResponseDTO(user, membership?.organizationId);
+        return toUserResponseDTO(user, organizationId);
+    }
+
+    /** Lists every org the user belongs to, flagging which one their current session is active in. */
+    async listMyOrgs(userId: string, currentOrgId: string) {
+        const memberships = await this.userRepository.findOrgMemberships(userId);
+        return memberships.map((m) => ({
+            organizationId: m.organizationId,
+            orgName: m.organization.name,
+            role: m.role,
+            isCurrent: m.organizationId === currentOrgId,
+        }));
+    }
+
+    /** Switches the caller's active session to a different org they're already a member of. */
+    async switchOrg(userId: string, organizationId: string): Promise<{ accessToken: string; refreshToken: string }> {
+        const membership = await this.userRepository.findOrgMembership(userId, organizationId);
+        if (!membership) throw new ForbiddenError("You are not a member of that organization");
+
+        return this.issueSessionTokens(userId, organizationId);
     }
 
     /**

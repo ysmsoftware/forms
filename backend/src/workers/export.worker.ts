@@ -6,6 +6,7 @@ import { ExportWorkerService } from "./export.worker.service";
 import { SubmissionsRepository } from "../repositories/submission.repo";
 import { FormRepositories } from "../repositories/form.repo";
 import { ExportLogRepository } from "../repositories/export-log.repo";
+import { ContactRepository } from "../repositories/contact.repo";
 import logger from "../config/logger";
 
 class ExportWorker {
@@ -34,7 +35,8 @@ class ExportWorker {
 const workerService = new ExportWorkerService(
     new SubmissionsRepository(),
     new FormRepositories(),
-    new ExportLogRepository()
+    new ExportLogRepository(),
+    new ContactRepository()
 );
 const exportWorker = new ExportWorker(workerService);
 workerRegistry.register(exportWorker);

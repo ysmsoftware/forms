@@ -26,6 +26,27 @@ export class ExportController {
         }
     };
 
+    enqueueContactsExport = async (req: Request, res: Response, next: NextFunction) => {
+        try {
+            const { organizationId, id: userId } = req.user!;
+            const { search, eventId, format } = req.query;
+
+            const result = await this.exportService.enqueueContactsExport(
+                organizationId,
+                userId,
+                {
+                    search: typeof search === "string" ? search : undefined,
+                    eventId: typeof eventId === "string" ? eventId : undefined,
+                    format: format === "pdf" ? "pdf" : "csv",
+                }
+            );
+
+            return res.status(202).json({ success: true, ...result });
+        } catch (error) {
+            next(error);
+        }
+    };
+
     /**
      * GET /admin/exports/:exportLogId/status
      * Returns status of an export job.
@@ -64,19 +85,28 @@ export class ExportController {
                 return res.status(400).json({ error: `Export is not ready. Current status: ${statusResult.status}` });
             }
 
-            const csv = await redis.get(`csv:${exportLogId}`);
-            if (!csv) {
+            const rawData = await redis.get(`csv:${exportLogId}`);
+            if (!rawData) {
                 return res.status(404).json({ error: "Exported file has expired or is not found. Please try exporting again." });
             }
 
-            res.setHeader("Content-Type", "text/csv; charset=utf-8");
+            const isPdf = statusResult.fileName.toLowerCase().endsWith(".pdf");
+            let fileData: Buffer | string = rawData;
+
+            if (isPdf) {
+                res.setHeader("Content-Type", "application/pdf");
+                fileData = Buffer.from(rawData, "base64");
+            } else {
+                res.setHeader("Content-Type", "text/csv; charset=utf-8");
+            }
+
             res.setHeader(
                 "Content-Disposition",
                 `attachment; filename="${statusResult.fileName}"; filename*=UTF-8''${encodeURIComponent(statusResult.fileName)}`
             );
             res.setHeader("X-Row-Count", String(statusResult.rowCount));
             res.setHeader("X-File-Name", statusResult.fileName);
-            return res.status(200).send(csv);
+            return res.status(200).send(fileData);
         } catch (error) {
             next(error);
         }

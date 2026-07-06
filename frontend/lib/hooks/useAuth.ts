@@ -35,13 +35,13 @@ export function useAuth(callbackUrl?: string) {
         [callbackUrl]
     );
 
-    const handleLogout = useCallback(async (): Promise<void> => {
+    const handleLogout = useCallback(async (redirectTo?: string): Promise<void> => {
         try {
             await logout();
         } catch {
             // ignore
         }
-        window.location.href = "/login";
+        window.location.href = redirectTo ?? "/login";
     }, []);
 
     const handleSignup = useCallback(

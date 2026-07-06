@@ -27,6 +27,24 @@ export async function getMe(): Promise<User> {
     return apiClient("/auth/me");
 }
 
+export interface MyOrg {
+    organizationId: string;
+    orgName: string;
+    role: "OWNER" | "ADMIN" | "MEMBER";
+    isCurrent: boolean;
+}
+
+export async function getMyOrgs(): Promise<MyOrg[]> {
+    return apiClient("/auth/my-orgs");
+}
+
+export async function switchOrg(organizationId: string): Promise<{ organizationId: string }> {
+    return apiClient("/auth/switch-org", {
+        method: "POST",
+        body: JSON.stringify({ organizationId }),
+    });
+}
+
 export async function updateMe(body: {
     name?: string;
     email?: string;
