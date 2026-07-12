@@ -50,20 +50,40 @@ export default function EventAnalytics() {
     )
 
     const conversionRate = analytics && analytics.totalVisits > 0
-        ? ((analytics.totalSubmitted / analytics.totalVisits) * 100).toFixed(1)
+        ? (((event?.paymentEnabled ? (analytics.totalPaid ?? 0) : analytics.totalSubmitted) / analytics.totalVisits) * 100).toFixed(1)
         : "0.0"
 
     const stats = [
         { title: "Total Visitors", value: String(analytics?.totalVisits ?? 0), icon: Users, color: "text-blue-600" },
         { title: "Started Filling", value: String(analytics?.totalStarted ?? 0), icon: MousePointer, color: "text-yellow-600" },
-        { title: "Form Submitted", value: String(analytics?.totalSubmitted ?? 0), icon: CheckCircle, color: "text-green-600" },
-        { title: "Revenue Collected", value: "₹0", icon: DollarSign, color: "text-emerald-600" },
+        {
+            title: event?.paymentEnabled ? "Paid Registrations" : "Form Submitted",
+            value: String(event?.paymentEnabled ? (analytics?.totalPaid ?? 0) : (analytics?.totalSubmitted ?? 0)),
+            icon: CheckCircle,
+            color: "text-green-600"
+        },
+        {
+            title: "Revenue Collected",
+            value: event?.paymentEnabled
+                ? new Intl.NumberFormat('en-IN', {
+                    style: 'currency',
+                    currency: 'INR',
+                    maximumFractionDigits: 0,
+                }).format((analytics?.totalRevenue ?? 0) / 100)
+                : "₹0",
+            icon: DollarSign,
+            color: "text-emerald-600"
+        },
     ]
 
     const conversionData = [
         { name: "Visited", value: analytics?.totalVisits ?? 0, color: "#8884d8" },
         { name: "Started", value: analytics?.totalStarted ?? 0, color: "#82ca9d" },
-        { name: "Submitted", value: analytics?.totalSubmitted ?? 0, color: "#ffc658" },
+        {
+            name: event?.paymentEnabled ? "Paid" : "Submitted",
+            value: event?.paymentEnabled ? (analytics?.totalPaid ?? 0) : (analytics?.totalSubmitted ?? 0),
+            color: event?.paymentEnabled ? "#10b981" : "#ffc658"
+        },
     ]
 
     return (

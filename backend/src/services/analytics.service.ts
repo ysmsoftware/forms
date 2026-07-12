@@ -4,6 +4,7 @@ import { redis } from "../config/redis";
 import logger from "../config/logger";
 import { ForbiddenError, NotFoundError } from "../errors/http-errors";
 import pLimit from "p-limit";
+import { prisma } from "../config/db";
 
 export class AnalyticsService {
 
@@ -21,6 +22,7 @@ export class AnalyticsService {
         const visitsKey = `analytics:event:${eventId}:visits:delta`;
         const startedKey = `analytics:event:${eventId}:started:delta`;
         const submittedKey = `analytics:event:${eventId}:submitted:delta`;
+        const revenueKey = `analytics:event:${eventId}:revenue:delta`;
 
         const [visits, started, submitted] = await redis.mget(
             visitsKey,
@@ -51,7 +53,8 @@ export class AnalyticsService {
                 submittedDelta,
             });
 
-            await redis.del(visitsKey, startedKey, submittedKey);
+            // Clear all delta keys including revenue
+            await redis.del(visitsKey, startedKey, submittedKey, revenueKey);
 
         } catch (err) {
             logger.error("Snapshot failed", { eventId, error:  (err as Error).message });
@@ -79,17 +82,33 @@ export class AnalyticsService {
             throw new ForbiddenError("Unauthorized");
         }
 
-        const dbAnalytics = await this.analyticsRepo.getEventAnalytics(organizationId, eventId);
-
         const visitsKey = `analytics:event:${eventId}:visits:delta`;
         const startedKey = `analytics:event:${eventId}:started:delta`;
         const submittedKey = `analytics:event:${eventId}:submitted:delta`;
+        const revenueKey = `analytics:event:${eventId}:revenue:delta`;
 
-        const [visitsDelta, startedDelta, submittedDelta] = await redis.mget(visitsKey, startedKey, submittedKey);
+        // Run DB + Redis reads in parallel
+        const [dbAnalytics, [visitsDelta, startedDelta, submittedDelta, revenueDelta], paymentStats] =
+            await Promise.all([
+                this.analyticsRepo.getEventAnalytics(organizationId, eventId),
+                redis.mget(visitsKey, startedKey, submittedKey, revenueKey),
+                event.paymentEnabled
+                    ? prisma.payment.aggregate({
+                        where: { eventId, organizationId, status: "SUCCESS" },
+                        _count: { id: true },
+                        _sum: { amount: true },
+                    })
+                    : Promise.resolve(undefined),
+            ]);
 
         const visits = (dbAnalytics?.totalVisits || 0) + Number(visitsDelta || 0);
         const started = (dbAnalytics?.totalStarted || 0) + Number(startedDelta || 0);
         const submitted = (dbAnalytics?.totalSubmitted || 0) + Number(submittedDelta || 0);
+        const pendingRevenue = Number(revenueDelta || 0);
+
+        const totalPaid = paymentStats?._count?.id;
+        const dbRevenue = paymentStats?._sum?.amount || 0;
+        const totalRevenue = dbRevenue + pendingRevenue;
 
         const conversionRate = started === 0 ? 0 : Number(((submitted / started) * 100).toFixed(2));
 
@@ -100,6 +119,12 @@ export class AnalyticsService {
             totalSubmitted: submitted,
             conversionRate,
             lastUpdated: dbAnalytics?.lastUpdated ?? null,
+            /** Pending revenue (paise) not yet flushed to DB by snapshot worker */
+            pendingRevenue,
+            /** Count of SUCCESS payments — only present when paymentEnabled */
+            ...(totalPaid !== undefined && { totalPaid }),
+            /** Total revenue in paise (DB + Redis pending) — only present when paymentEnabled */
+            ...(paymentStats !== undefined && { totalRevenue }),
         }
 
     }

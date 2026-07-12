@@ -13,7 +13,12 @@ export interface SubmitFormResult {
     submissionId: string
     status: string
     submittedAt: string
-
+    /** Set when a pending payment within the 15-min window exists */
+    resumePayment?: boolean
+    /** Razorpay order ID to reuse in the resume payment flow */
+    existingOrderId?: string
+    /** Set by frontend when the backend returns HTTP 409 */
+    alreadyRegistered?: boolean
 }
 
 // ── Public visitor flow ──────────────────────────────────
@@ -61,7 +66,7 @@ export async function getDraft(slug: string, visitorUuid: string): Promise<any> 
 
 export async function submitForm(
     slug: string,
-    data: SubmitFormInput
+    data: SubmitFormInput & { forceNew?: boolean }
 ): Promise<SubmitFormResult> {
     return publicClient(`/submissions/${slug}/submit`, {
         method: "POST",
@@ -74,6 +79,7 @@ export async function submitForm(
             },
             contact: data.contact,
             answers: data.answers,
+            forceNew: data.forceNew ?? false,
         }),
     });
 }
@@ -82,13 +88,30 @@ export async function submitForm(
 
 export async function getSubmissionsByEvent(
     eventId: string,
-    params?: { limit?: number; offset?: number; status?: string }
+    params?: {
+        limit?: number;
+        offset?: number;
+        status?: string;
+        search?: string;
+        paymentStatus?: string;
+        sortOrder?: "asc" | "desc";
+        sortBy?: string;
+    }
 ): Promise<SubmissionListResponse> {
     const limit = params?.limit ?? 20
     const offset = params?.offset ?? 0
     const status = params?.status ?? "ALL"
+    const searchParams = new URLSearchParams({
+        limit: String(limit),
+        offset: String(offset),
+        status,
+    });
+    if (params?.search) searchParams.append("search", params.search);
+    if (params?.paymentStatus) searchParams.append("paymentStatus", params.paymentStatus);
+    if (params?.sortOrder) searchParams.append("sortOrder", params.sortOrder);
+    if (params?.sortBy) searchParams.append("sortBy", params.sortBy);
     return apiClient(
-        `/submissions/admin/events/${eventId}/submissions?limit=${limit}&offset=${offset}&status=${status}`
+        `/submissions/admin/events/${eventId}/submissions?${searchParams.toString()}`
     );
 }
 

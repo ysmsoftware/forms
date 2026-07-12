@@ -116,6 +116,7 @@ export class SubmissionController {
                 },
                 contact: req.body.contact,
                 answers: req.body.answers,
+                forceNew: req.body.forceNew ?? false,
             };
 
             const result = await this.submissionService.submitForm(input);
@@ -212,7 +213,10 @@ export class SubmissionController {
                 limit,
                 offset,
                 ...(req.query.fromDate && { fromDate: new Date(req.query.fromDate as string) }),
-                ...(req.query.toDate && { toDate: new Date(req.query.toDate as string) })
+                ...(req.query.toDate && { toDate: new Date(req.query.toDate as string) }),
+                ...(req.query.search && { search: req.query.search as string }),
+                ...(req.query.paymentStatus && { paymentStatus: req.query.paymentStatus as string }),
+                sortOrder: ((req.query.sortOrder as string) === "asc" ? "asc" : "desc") as "asc" | "desc",
             };
 
             const result = await this.submissionService.getSubmissionsByEvent(eventId, organizationId,  filters); 

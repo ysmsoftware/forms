@@ -5,6 +5,10 @@ export interface SubmissionResponseDTO {
     submissionId: string;
     status: SubmissionStatus;
     submittedAt: Date;
+    /** Set when a pending payment within 15 min exists — frontend shows resume screen */
+    resumePayment?: boolean;
+    /** Razorpay order ID to reuse for the resume payment flow */
+    existingOrderId?: string;
 }
 
 

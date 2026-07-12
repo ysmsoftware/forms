@@ -2,7 +2,7 @@ import logger from "../config/logger";
 import { redis } from "../config/redis";
 import { PublicFormResponseDTO } from "../dtos/submissions/publicForm-response.dto";
 import { AdminSubmissionListResponseDTO, AdminSubmissionResponseDTO, SubmissionListItemDTO, SubmissionResponseDTO } from "../dtos/submissions/submission-response.dto";
-import { BadRequestError, ForbiddenError, NotFoundError } from "../errors/http-errors";
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "../errors/http-errors";
 import { toPublicFormResponseDTO } from "../mappers/publicForm.mapper";
 import { IEventRepository } from "../repositories/event.repo";
 import { IFormRepository } from "../repositories/form.repo";
@@ -13,7 +13,6 @@ import { validateSubmissionAgainstForm } from "../validators/formSubmission.vali
 import { resolveFieldAlias } from "../lib/fieldAliases";
 import { IContactRepository } from "../repositories/contact.repo";
 import { IFileRepository } from "../repositories/file.repo";
-import { asyncWrapProviders } from "node:async_hooks";
 
 export class SubmissionService {
     constructor(
@@ -156,18 +155,22 @@ export class SubmissionService {
     /** Public: POST /api/forms/:slug/submit 
      * 
      * Atomic Flow:
-     * 1. Validate event & publised form
+     * 1. Validate event & published form
      * 2. Validate answers against form fields
      * 3. Upsert visitor
      * 4. Deduplicate or create Contact
-     * 5. create submission + answers (transaction)
-     * 6. update visitsesssion -> submitted
+     * 5. Deduplication check:
+     *    a. If existing submission with SUCCESS payment → 409 already_registered
+     *    b. If existing submission with pending payment < 15min → return resumePayment
+     *    c. Otherwise → replace old submission answers
+     * 6. Create new submission + answers (if no existing) or replace (if stale)
+     * 7. Update visitSession → submitted
      * 
      * Redis: - INCR event:{eventId}:submitted 
     */
     async submitForm(input: SubmissionFormInput): Promise<SubmissionResponseDTO> {
 
-        const { slug, visitor, contact, answers } = input;
+        const { slug, visitor, contact, answers, forceNew } = input;
         // - Resolve event + form
         const event = await this.eventRepo.findBySlug(slug);
         if (!event || (event.status !== "ACTIVE" && event.status !== "CLOSED")) {
@@ -269,12 +272,80 @@ export class SubmissionService {
             }
         }
 
+        // ── Deduplication check ─────────────────────────────────────────────────
+        // Only run if we have a contactId (i.e. the submission is linked to a known person)
+        if (contactId) {
+            const existing = await this.submissionRepo.findActiveSubmissionByContact(contactId, event.id);
+
+            if (existing) {
+                const payment = existing.payment;
+
+                // A) Already paid — hard block
+                if (payment?.status === "SUCCESS") {
+                    throw new ConflictError("You are already registered for this event");
+                }
+
+                // B) Pending payment within 15-minute Razorpay window and user hasn't forced a restart
+                const fifteenMinutesAgo = new Date(Date.now() - 15 * 60 * 1000);
+                const isPendingRecent =
+                    payment &&
+                    (payment.status === "CREATED" || payment.status === "PENDING") &&
+                    payment.createdAt > fifteenMinutesAgo;
+
+                if (isPendingRecent && !forceNew) {
+                    // Tell the frontend to show the resume screen
+                    return {
+                        submissionId: existing.id,
+                        status: existing.status,
+                        submittedAt: existing.submittedAt,
+                        resumePayment: true,
+                        existingOrderId: (payment as any).razorpayOrderId ?? undefined,
+                    };
+                }
+
+                // C) Stale / failed / user chose "Start Over" — replace answers in place
+                await this.submissionRepo.replaceSubmissionAnswers(
+                    existing.id,
+                    answers.map((a) => ({
+                        fieldId: a.fieldId,
+                        fieldKey: a.fieldKey,
+                        ...(a.valueText !== undefined && { valueText: a.valueText }),
+                        ...(a.valueNumber !== undefined && { valueNumber: a.valueNumber }),
+                        ...(a.valueBoolean !== undefined && { valueBoolean: a.valueBoolean }),
+                        ...(a.valueDate && { valueDate: new Date(a.valueDate) }),
+                        ...(a.valueJson !== undefined && { valueJson: a.valueJson }),
+                        ...(a.fileUrl !== undefined && { fileUrl: a.fileUrl }),
+                    }))
+                );
+
+                // Update file assets to link to this contact
+                if (contactId) {
+                    const fileUrls = answers.filter(a => a.fileUrl).map(a => a.fileUrl as string);
+                    if (fileUrls.length > 0) {
+                        await this.fileRepo.updateContactIdByUrls(fileUrls, contactId);
+                    }
+                }
+
+                // Redis analytics
+                try {
+                    const submittedKey = `analytics:event:${event.id}:submitted:delta`;
+                    await this.incrWithTTL(submittedKey, 7 * 24 * 60 * 60);
+                    await redis.sadd("analytics:activeEvents", event.id);
+                    await redis.del(`draft:form:${form.id}:visitor:${dbVisitor.id}`);
+                } catch (err) {
+                    logger.warn("Redis analytics failed (replace path)", err);
+                }
+
+                return {
+                    submissionId: existing.id,
+                    status: "SUBMITTED",
+                    submittedAt: new Date(),
+                };
+            }
+        }
+        // ── End deduplication ───────────────────────────────────────────────────
 
         // - Backfill contactId on any file assets uploaded during this session.
-        //   Files are uploaded before the form is submitted (no contactId yet at
-        //   that point), so we patch all of them in one updateMany call now that
-        //   the contact is known. The guard inside the repo (contactId: null)
-        //   ensures we never overwrite a pre-existing link.
         if (contactId) {
             const fileUrls = answers
                 .filter(a => a.fileUrl)
@@ -323,6 +394,7 @@ export class SubmissionService {
             submittedAt: submission.submittedAt,
         }
     };
+
 
     /**
     * Admin: GET /api/admin/submissions/:id
@@ -396,7 +468,11 @@ export class SubmissionService {
             limit: number,
             offset: number,
             fromDate?: Date,
-            toDate?: Date
+            toDate?: Date,
+            search?: string,
+            paymentStatus?: string,
+            sortOrder?: "asc" | "desc",
+            sortBy?: string,
         }): Promise<AdminSubmissionListResponseDTO> {
 
 
@@ -410,10 +486,15 @@ export class SubmissionService {
                 ...(filters.status !== "ALL" && { status: filters.status }),
                 limit: filters.limit,
                 offset: filters.offset,
-                ...(filters.fromDate && { formDate: new Date(filters.fromDate) }),
+                ...(filters.fromDate && { fromDate: new Date(filters.fromDate) }),
                 ...(filters.toDate && { toDate: new Date(filters.toDate) }),
+                ...(filters.search && { search: filters.search }),
+                ...(filters.paymentStatus && { paymentStatus: filters.paymentStatus }),
+                sortOrder: filters.sortOrder ?? "desc",
+                ...(filters.sortBy && { sortBy: filters.sortBy }),
             }
         );
+
 
         const items: SubmissionListItemDTO[] = submissions.map((s) => {
             const dto: SubmissionListItemDTO = {

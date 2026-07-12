@@ -31,6 +31,15 @@ import {
 import { Separator } from "@/components/ui/separator"
 import type { FormSubmission } from "@/lib/types/api"
 import { getSubmissionById } from "@/lib/api/submissions"
+import { Input } from "@/components/ui/input"
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select"
+import { Search, ChevronDown, ChevronUp } from "lucide-react"
 
 interface SubmissionTableProps {
     submissions: FormSubmission[]
@@ -43,6 +52,16 @@ interface SubmissionTableProps {
     pageSize?: number
     onPageChange?: (page: number) => void
     isLoading?: boolean
+    search?: string
+    onSearchChange?: (val: string) => void
+    statusFilter?: string
+    onStatusFilterChange?: (val: string) => void
+    paymentStatusFilter?: string
+    onPaymentStatusFilterChange?: (val: string) => void
+    sortOrder?: "asc" | "desc"
+    onSortOrderChange?: (val: "asc" | "desc") => void
+    sortBy?: string
+    onSortByChange?: (val: string) => void
 }
 
 const statusColor: Record<string, string> = {
@@ -62,13 +81,59 @@ export function SubmissionTable({
     currentPage,
     pageSize,
     onPageChange,
-    isLoading = false
+    isLoading = false,
+    search = "",
+    onSearchChange,
+    statusFilter = "ALL",
+    onStatusFilterChange,
+    paymentStatusFilter = "ALL",
+    onPaymentStatusFilterChange,
+    sortOrder = "desc",
+    onSortOrderChange,
+    sortBy = "submittedAt",
+    onSortByChange,
 }: SubmissionTableProps) {
     const [selected, setSelected] = useState<FormSubmission | null>(null)
     const [open, setOpen] = useState(false)
     const [detailLoading, setDetailLoading] = useState(false)
     const [previewFile, setPreviewFile] = useState<{ url: string; name: string } | null>(null)
     const [localCurrentPage, setLocalCurrentPage] = useState(1)
+
+    const handleSort = (field: string) => {
+        if (!onSortByChange || !onSortOrderChange) return
+        if (sortBy === field) {
+            onSortOrderChange(sortOrder === "asc" ? "desc" : "asc")
+        } else {
+            onSortByChange(field)
+            onSortOrderChange(field === "submittedAt" ? "desc" : "asc")
+        }
+    }
+
+    const renderSortableHeader = (field: string, label: string) => {
+        if (!onSortByChange || !onSortOrderChange) {
+            return <TableHead>{label}</TableHead>
+        }
+        const isActive = sortBy === field
+        return (
+            <TableHead className="p-0">
+                <button
+                    onClick={() => handleSort(field)}
+                    className="flex items-center gap-1.5 w-full h-full px-4 py-3 text-left font-semibold align-middle focus-visible:outline-none hover:text-foreground transition-colors"
+                >
+                    <span>{label}</span>
+                    {isActive ? (
+                        sortOrder === "asc" ? (
+                            <ChevronUp className="h-3.5 w-3.5 text-primary shrink-0 animate-in fade-in zoom-in-75 duration-200" />
+                        ) : (
+                            <ChevronDown className="h-3.5 w-3.5 text-primary shrink-0 animate-in fade-in zoom-in-75 duration-200" />
+                        )
+                    ) : (
+                        <ChevronDown className="h-3.5 w-3.5 text-muted-foreground/20 shrink-0 hover:text-muted-foreground/45 transition-colors" />
+                    )}
+                </button>
+            </TableHead>
+        )
+    }
 
     const itemsPerPage = 20
     const totalPages = Math.ceil(submissions.length / itemsPerPage)
@@ -299,25 +364,119 @@ export function SubmissionTable({
                         </CardDescription>
                     )}
                 </div>
-                {isLoading && (
-                    <div className="flex items-center gap-2 text-sm text-muted-foreground animate-pulse">
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        Syncing...
-                    </div>
-                )}
             </CardHeader>
             <CardContent className="relative">
-                {isLoading && (
+                {isLoading && submissions.length === 0 && (
                     <div className="absolute inset-0 z-10 bg-white/50 backdrop-blur-[1px] flex items-center justify-center rounded-b-xl" />
                 )}
-                {submissions.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center py-12 text-center">
-                        <FileText className="h-12 w-12 text-muted-foreground mb-4" />
-                        <h3 className="text-lg font-semibold mb-1">No submissions yet</h3>
-                        <p className="text-sm text-muted-foreground">
-                            Submissions will appear here once visitors start filling out your form.
-                        </p>
+
+                {/* Filter and Search Bar */}
+                {(submissions.length > 0 || search !== "" || statusFilter !== "ALL" || paymentStatusFilter !== "ALL") && (
+                    <div className="flex flex-col md:flex-row gap-4 mb-6 items-center justify-between">
+                        <div className="flex items-center gap-3 w-full md:w-auto">
+                            <div className="relative w-full md:w-80">
+                                <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                                <Input
+                                    placeholder="Search by name, email, phone..."
+                                    value={search}
+                                    onChange={(e) => onSearchChange?.(e.target.value)}
+                                    className="pl-9"
+                                />
+                            </div>
+                            {isLoading && (
+                                <div className="flex items-center gap-2 text-sm text-muted-foreground animate-pulse whitespace-nowrap bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg shrink-0">
+                                    <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                                    <span className="font-medium text-xs">Syncing...</span>
+                                </div>
+                            )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3 w-full md:w-auto justify-end">
+                            {/* Status Filter */}
+                            <div className="flex items-center gap-2">
+                                <span className="text-sm font-medium text-muted-foreground">Status:</span>
+                                <Select value={statusFilter} onValueChange={(val) => onStatusFilterChange?.(val)}>
+                                    <SelectTrigger className="w-[140px]">
+                                        <SelectValue placeholder="All Statuses" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="ALL">All Statuses</SelectItem>
+                                        <SelectItem value="VISITING">Visiting</SelectItem>
+                                        <SelectItem value="VISITED">Visited</SelectItem>
+                                        <SelectItem value="STARTED">Started</SelectItem>
+                                        <SelectItem value="SUBMITTED">Submitted</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+
+                            {/* Payment Status Filter (if payment is enabled) */}
+                            {paymentEnabled && (
+                                <div className="flex items-center gap-2">
+                                    <span className="text-sm font-medium text-muted-foreground">Payment:</span>
+                                    <Select value={paymentStatusFilter} onValueChange={(val) => onPaymentStatusFilterChange?.(val)}>
+                                        <SelectTrigger className="w-[140px]">
+                                            <SelectValue placeholder="All Payments" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="ALL">All Payments</SelectItem>
+                                            <SelectItem value="CREATED">Created</SelectItem>
+                                            <SelectItem value="PENDING">Pending</SelectItem>
+                                            <SelectItem value="SUCCESS">Success</SelectItem>
+                                            <SelectItem value="FAILED">Failed</SelectItem>
+                                            <SelectItem value="CANCELLED">Cancelled</SelectItem>
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                            )}
+
+                            {/* Sort Order */}
+                            <div className="flex items-center gap-2">
+                                <span className="text-sm font-medium text-muted-foreground">Sort:</span>
+                                <Button
+                                    variant="outline"
+                                    size="icon"
+                                    onClick={() => onSortOrderChange?.(sortOrder === "asc" ? "desc" : "asc")}
+                                    title={sortOrder === "asc" ? "Sort Ascending" : "Sort Descending"}
+                                    className="h-9 w-9"
+                                >
+                                    {sortOrder === "asc" ? (
+                                        <ChevronUp className="h-4 w-4" />
+                                    ) : (
+                                        <ChevronDown className="h-4 w-4" />
+                                    )}
+                                </Button>
+                            </div>
+                        </div>
                     </div>
+                )}
+
+                {submissions.length === 0 ? (
+                    (search !== "" || statusFilter !== "ALL" || paymentStatusFilter !== "ALL") ? (
+                        <div className="flex flex-col items-center justify-center py-12 text-center border rounded-lg bg-muted/20">
+                            <Search className="h-12 w-12 text-muted-foreground mb-4" />
+                            <h3 className="text-lg font-semibold mb-1">No matching submissions</h3>
+                            <p className="text-sm text-muted-foreground mb-4">
+                                Try adjusting your search terms or filters.
+                            </p>
+                            <Button
+                                variant="outline"
+                                onClick={() => {
+                                    onSearchChange?.("")
+                                    onStatusFilterChange?.("ALL")
+                                    onPaymentStatusFilterChange?.("ALL")
+                                }}
+                            >
+                                Clear All Filters
+                            </Button>
+                        </div>
+                    ) : (
+                        <div className="flex flex-col items-center justify-center py-12 text-center">
+                            <FileText className="h-12 w-12 text-muted-foreground mb-4" />
+                            <h3 className="text-lg font-semibold mb-1">No submissions yet</h3>
+                            <p className="text-sm text-muted-foreground">
+                                Submissions will appear here once visitors start filling out your form.
+                            </p>
+                        </div>
+                    )
                 ) : (
                     <div className="overflow-x-auto">
                         <Table>
@@ -328,9 +487,9 @@ export function SubmissionTable({
                                     {/* Dynamic Columns */}
                                     {hasContact ? (
                                         <>
-                                            {hasName && <TableHead>Name</TableHead>}
-                                            {hasEmail && <TableHead>Email</TableHead>}
-                                            {hasPhone && <TableHead>Phone</TableHead>}
+                                            {hasName && renderSortableHeader("name", "Name")}
+                                            {hasEmail && renderSortableHeader("email", "Email")}
+                                            {hasPhone && renderSortableHeader("phone", "Phone")}
                                         </>
                                     ) : (
                                         answerKeys.map(key => (
@@ -338,9 +497,9 @@ export function SubmissionTable({
                                         ))
                                     )}
 
-                                    <TableHead>Status</TableHead>
-                                    {paymentEnabled && <TableHead>Payment</TableHead>}
-                                    <TableHead>Submitted At</TableHead>
+                                    {renderSortableHeader("status", "Status")}
+                                    {paymentEnabled && renderSortableHeader("paymentStatus", "Payment")}
+                                    {renderSortableHeader("submittedAt", "Submitted At")}
                                     <TableHead className="text-right">Actions</TableHead>
                                 </TableRow>
                             </TableHeader>

@@ -7,6 +7,7 @@ import { ISubmissionRepository } from "../repositories/submission.repo";
 import { PaymentStatus, Payment } from "@prisma/client";
 import { convertMinorUnitToMajor } from "../utils/currency";
 import { MessageService } from "./message.service";
+import { redis } from "../config/redis";
 
 // ── Return types ───────────────────────────────────────────────────────────────
 
@@ -236,22 +237,45 @@ export class PaymentService {
                 });
 
                 if(payment.contactId) {
-                    this.messageService.sendMessage({
+                    const msgParams = {
                         organizationId: payment.organizationId,
                         contactId: payment.contactId,
                         eventId: payment.eventId,
-                        type: 'WHATSAPP',
-                        template: 'PAYMENT_CONFIRMATION_MESSAGE',
+                        template: 'PAYMENT_CONFIRMATION_MESSAGE' as const,
                         params: {
                             amount: convertMinorUnitToMajor(payment.amount, payment.currency),
-                        }
-                    }).catch(err => 
-                        logger.warn("Payment confirmation message failed", {
-                            paymentId: payment.id,
-                            error: err.message
-                        })
-                    );
+                        },
+                    };
+
+                    // Fire both channels in parallel — non-blocking, fire-and-forget
+                    // allSettled ensures one channel failure never suppresses the other
+                    Promise.allSettled([
+                        this.messageService.sendMessage({ ...msgParams, type: 'WHATSAPP' }),
+                        this.messageService.sendMessage({ ...msgParams, type: 'EMAIL' }),
+                    ]).then(results => {
+                        const channels = ['WHATSAPP', 'EMAIL'];
+                        results.forEach((r, i) => {
+                            if (r.status === 'rejected') {
+                                logger.warn("Payment confirmation message failed", {
+                                    channel: channels[i],
+                                    paymentId: payment.id,
+                                    error: (r.reason as Error)?.message,
+                                });
+                            }
+                        });
+                    });
                 }
+
+                // ── Revenue delta (Feature 5) ──────────────────────────────────
+                // Fire-and-forget Redis increment — no await, no Prisma.
+                // The analytics snapshot worker flushes this delta to persistent storage.
+                const revenueKey = `analytics:event:${payment.eventId}:revenue:delta`;
+                redis.incrby(revenueKey, payment.amount).catch(err =>
+                    logger.warn("Revenue delta increment failed", {
+                        paymentId: payment.id,
+                        err: (err as Error).message,
+                    })
+                );
                 
                 break;
 

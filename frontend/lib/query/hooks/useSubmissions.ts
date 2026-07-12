@@ -4,14 +4,33 @@ import { queryKeys } from "../keys"
 
 export function useSubmissionsByEvent(
     eventId: string,
-    params?: { limit?: number; offset?: number; status?: string; page?: number }
+    params?: {
+        limit?: number;
+        offset?: number;
+        status?: string;
+        page?: number;
+        search?: string;
+        paymentStatus?: string;
+        sortOrder?: "asc" | "desc";
+        sortBy?: string;
+    }
 ) {
     const limit = params?.limit ?? 20
     const offset = params?.offset ?? ((params?.page ?? 1) - 1) * limit
     
     return useQuery({
-        queryKey: [...queryKeys.submissions.byEvent(eventId), { ...params, limit, offset }],
-        queryFn: () => getSubmissionsByEvent(eventId, { ...params, limit, offset }),
+        queryKey: [...queryKeys.submissions.byEvent(eventId), {
+            ...params, limit, offset
+        }],
+        queryFn: () => getSubmissionsByEvent(eventId, {
+            limit,
+            offset,
+            status: params?.status,
+            search: params?.search,
+            paymentStatus: params?.paymentStatus,
+            sortOrder: params?.sortOrder,
+            sortBy: params?.sortBy,
+        }),
         enabled: !!eventId,
         staleTime: 30_000,
         placeholderData: (previousData) => previousData,

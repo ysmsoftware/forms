@@ -31,7 +31,7 @@ export default function PublicForm() {
     const params = useParams()
     const slug = params.slug as string
 
-    const [pageState, setPageState] = useState<"LOADING" | "READY" | "CLOSED" | "AWAITING_PAYMENT" | "PAYMENT_SUCCESS" | "SUBMITTED" | "ERROR">("LOADING")
+    const [pageState, setPageState] = useState<"LOADING" | "READY" | "CLOSED" | "AWAITING_PAYMENT" | "PAYMENT_SUCCESS" | "SUBMITTED" | "ERROR" | "DUPLICATE_PENDING">("LOADING")
     const [form, setForm] = useState<any>(null)
     const [visitorUuid, setVisitorUuid] = useState<string>("")
     const [formValues, setFormValues] = useState<Record<string, any>>({})
@@ -39,6 +39,8 @@ export default function PublicForm() {
     const [currentStep, setCurrentStep] = useState(0)
     const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
     const [submissionId, setSubmissionId] = useState<string | null>(null)
+    // Stored when backend signals a pending payment already exists
+    const [resumeData, setResumeData] = useState<{ submissionId: string; existingOrderId?: string } | null>(null)
     const { state: paymentState, error: paymentError, initiatePayment, retryPayment } = useRazorpay()
 
     // Refs to guarantee visit and start only fire ONCE
@@ -269,7 +271,7 @@ export default function PublicForm() {
         setCurrentStep(prev => prev - 1)
     }
 
-    const handleSubmit = async () => {
+    const handleSubmit = async (forceNew = false) => {
         if (isSubmitting) return
 
         // Re-derive fields fresh at call time — avoids stale closure
@@ -347,7 +349,7 @@ export default function PublicForm() {
             });
             const contactPhone = contactPhoneField ? formValues[contactPhoneField.key] : undefined;
 
-            const payload: SubmitFormInput = {
+            const payload: SubmitFormInput & { forceNew?: boolean } = {
                 visitor: { uuid: visitorUuid },
                 answers,
                 contact: {
@@ -355,9 +357,18 @@ export default function PublicForm() {
                     email: contactEmail,
                     phone: contactPhone,
                 },
+                forceNew: (forceNew as boolean | undefined) ?? false,
             }
 
             const result: SubmitFormResult = await submitForm(slug, payload)
+
+            // ── Dedup: backend says a pending payment already exists (within 15 min) ──
+            if (result.resumePayment) {
+                setResumeData({ submissionId: result.submissionId, existingOrderId: result.existingOrderId })
+                setPageState("DUPLICATE_PENDING")
+                return
+            }
+
             setSubmissionId(result.submissionId)
             if (enablePayment) {
                 setPageState("AWAITING_PAYMENT")
@@ -365,11 +376,22 @@ export default function PublicForm() {
                 setPageState("SUBMITTED")
             }
         } catch (err: any) {
+            // HTTP 409 = already paid successfully — no second registration allowed
+            if (err?.status === 409 || err?.response?.status === 409) {
+                setResumeData(null)
+                setPageState("DUPLICATE_PENDING")
+                // store sentinel so the UI shows "already paid" variant
+                setSubmissionId("__ALREADY_PAID__")
+                return
+            }
             toast.error("Submission Failed", { description: err.message })
         } finally {
             setIsSubmitting(false)
         }
     }
+
+    // handleSubmit wrapper — called with optional forceNew flag
+    const handleSubmitForceNew = (forceNew = false) => handleSubmit(forceNew)
 
     const renderField = (field: FormField, index: number) => {
         const value = formValues[field.key] || ""
@@ -704,6 +726,101 @@ export default function PublicForm() {
                                 Submit another response
                             </Button>
                         </div>
+                    </CardContent>
+                </Card>
+            </div>
+        )
+    }
+
+    // ── DUPLICATE_PENDING state ───────────────────────────
+    if (pageState === "DUPLICATE_PENDING") {
+        const isAlreadyPaid = submissionId === "__ALREADY_PAID__"
+
+        return (
+            <div className="min-h-screen bg-background flex items-center justify-center p-4">
+                <Card className="w-full max-w-md">
+                    <CardHeader className="text-center">
+                        <div className={`mx-auto mb-4 h-12 w-12 rounded-full flex items-center justify-center ${
+                            isAlreadyPaid ? "bg-green-100" : "bg-yellow-100"
+                        }`}>
+                            {isAlreadyPaid ? (
+                                <CheckCircle className="h-6 w-6 text-green-600" />
+                            ) : (
+                                <Clock className="h-6 w-6 text-yellow-600" />
+                            )}
+                        </div>
+                        <CardTitle className="text-2xl">
+                            {isAlreadyPaid ? "Already Registered" : "Pending Registration Found"}
+                        </CardTitle>
+                        <CardDescription>
+                            {isAlreadyPaid
+                                ? "You have already completed registration and payment for this event."
+                                : "We found an incomplete registration for this email and phone number pair with a pending payment."}
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                        {isAlreadyPaid ? (
+                            <div className="text-center space-y-4">
+                                <p className="text-sm text-muted-foreground">
+                                    If you need to make changes to your registration or believe this is an error, please contact YSM Info Solution support.
+                                </p>
+                                <div className="pt-4 flex flex-col gap-2">
+                                    <Button variant="outline" className="w-full" onClick={() => window.location.reload()}>
+                                        Submit another response
+                                    </Button>
+                                </div>
+                            </div>
+                        ) : (
+                            <>
+                                <div className="p-4 bg-muted/50 rounded-lg border space-y-2">
+                                    <div className="flex justify-between text-sm">
+                                        <span className="font-medium text-muted-foreground">Event:</span>
+                                        <span className="font-semibold text-right">{eventTitle}</span>
+                                    </div>
+                                    {enablePayment && (
+                                        <div className="flex justify-between text-sm">
+                                            <span className="font-medium text-muted-foreground">Fee:</span>
+                                            <span className="font-bold">
+                                                {paymentCurrency} {Number(paymentAmount).toLocaleString("en-IN")}
+                                            </span>
+                                        </div>
+                                    )}
+                                </div>
+
+                                <div className="space-y-3 pt-2">
+                                    <Button
+                                        className="w-full flex items-center justify-center gap-2"
+                                        size="lg"
+                                        onClick={() => {
+                                            if (resumeData) {
+                                                setSubmissionId(resumeData.submissionId)
+                                                setPageState("AWAITING_PAYMENT")
+                                            }
+                                        }}
+                                    >
+                                        <CreditCard className="h-4 w-4" />
+                                        Resume & Pay
+                                    </Button>
+                                    <Button
+                                        variant="outline"
+                                        className="w-full flex items-center justify-center gap-2"
+                                        onClick={() => {
+                                            handleSubmitForceNew(true)
+                                        }}
+                                        disabled={isSubmitting}
+                                    >
+                                        {isSubmitting ? (
+                                            <>
+                                                <Loader2 className="h-4 w-4 animate-spin" />
+                                                Starting over...
+                                            </>
+                                        ) : (
+                                            "Start Over (Delete older & create new)"
+                                        )}
+                                    </Button>
+                                </div>
+                            </>
+                        )}
                     </CardContent>
                 </Card>
             </div>

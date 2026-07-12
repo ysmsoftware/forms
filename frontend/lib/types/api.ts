@@ -361,6 +361,12 @@ export interface EventAnalyticsDetail {
     totalSubmitted: number;
     conversionRate: number;
     lastUpdated: string | null;
+    /** Count of SUCCESS payments — only present when event.paymentEnabled */
+    totalPaid?: number;
+    /** Pending revenue in paise not yet flushed to DB */
+    pendingRevenue?: number;
+    /** Total revenue in paise (DB + Redis pending) */
+    totalRevenue?: number;
 }
 
 export interface ExportLog {

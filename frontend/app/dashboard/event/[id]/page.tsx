@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useMemo, useState, useEffect } from "react"
 import { useParams } from "next/navigation"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -69,6 +69,21 @@ export default function EventDetailPage() {
     const [isCloseDialogOpen, setIsCloseDialogOpen] = useState(false);
     const PAGE_SIZE = 20;
 
+    const [search, setSearch] = useState("")
+    const [debouncedSearch, setDebouncedSearch] = useState("")
+    const [statusFilter, setStatusFilter] = useState("ALL")
+    const [paymentStatusFilter, setPaymentStatusFilter] = useState("ALL")
+    const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc")
+    const [sortBy, setSortBy] = useState<string>("submittedAt")
+
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            setDebouncedSearch(search)
+            setSubmissionPage(0)
+        }, 300)
+        return () => clearTimeout(timer)
+    }, [search])
+
     const { role } = useCurrentRole()
     const canManage = role === "OWNER" || role === "ADMIN"
 
@@ -78,8 +93,11 @@ export default function EventDetailPage() {
     const { data: submissionsResult, isLoading: isLoadingSubmissions, isFetching: isFetchingSubmissions } = useSubmissionsByEvent(id, {
         limit: PAGE_SIZE,
         offset: (submissionPage) * PAGE_SIZE,
-        status: "ALL",
-
+        status: statusFilter,
+        search: debouncedSearch || undefined,
+        paymentStatus: paymentStatusFilter === "ALL" ? undefined : paymentStatusFilter,
+        sortOrder,
+        sortBy,
     })
 
     // Export
@@ -98,7 +116,7 @@ export default function EventDetailPage() {
 
     const conversionRate =
         analytics && analytics.totalVisits > 0
-            ? ((analytics.totalSubmitted / analytics.totalVisits) * 100).toFixed(1) + "%"
+            ? ((((event?.paymentEnabled ? (analytics.totalPaid ?? 0) : analytics.totalSubmitted) ?? 0) / analytics.totalVisits) * 100).toFixed(1) + "%"
             : "0.0%"
 
     const handleCopyUrl = () => {
@@ -280,10 +298,12 @@ export default function EventDetailPage() {
                         <div className=" lg:px-4">
                             <div className="flex items-center gap-2">
                                 <div className="text-xl font-bold">
-                                    {analytics?.totalSubmitted ?? 0}
+                                    {event?.paymentEnabled
+                                        ? (analytics?.totalPaid ?? 0)
+                                        : (analytics?.totalSubmitted ?? 0)}
                                 </div>
                                 <div className="text-sm font-medium text-muted-foreground flex items-center gap-2">
-                                    Submitted
+                                    {event?.paymentEnabled ? "Paid Registrations" : "Submitted"}
                                     <CheckCircle className="h-4 w-4 text-green-600" />
                                 </div>
 
@@ -371,6 +391,28 @@ export default function EventDetailPage() {
                 pageSize={PAGE_SIZE}
                 onPageChange={setSubmissionPage}
                 isLoading={isFetchingSubmissions}
+                search={search}
+                onSearchChange={setSearch}
+                statusFilter={statusFilter}
+                onStatusFilterChange={(status) => {
+                    setStatusFilter(status)
+                    setSubmissionPage(0)
+                }}
+                paymentStatusFilter={paymentStatusFilter}
+                onPaymentStatusFilterChange={(payStatus) => {
+                    setPaymentStatusFilter(payStatus)
+                    setSubmissionPage(0)
+                }}
+                sortOrder={sortOrder}
+                onSortOrderChange={(order) => {
+                    setSortOrder(order)
+                    setSubmissionPage(0)
+                }}
+                sortBy={sortBy}
+                onSortByChange={(field) => {
+                    setSortBy(field)
+                    setSubmissionPage(0)
+                }}
             />
 
             {/* ─── SECTION E — Export History ──────── */}

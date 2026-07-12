@@ -5,6 +5,7 @@ import {
     VisitSession,
     Contact,
     SubmissionStatus,
+    Payment,
 } from "@prisma/client";
 import { prisma } from "../config/db";
 import { ContactEventSource } from "@prisma/client";
@@ -110,8 +111,12 @@ export interface ISubmissionRepository {
             status?: SubmissionStatus;
             limit?: number;
             offset?: number;
-            formDate?: Date;
+            fromDate?: Date;
             toDate?: Date;
+            search?: string;
+            paymentStatus?: string;
+            sortOrder?: "asc" | "desc";
+            sortBy?: string;
         }
     ): Promise<{ items: SubmissionListItem[], totalCount: number }>;
 
@@ -124,6 +129,33 @@ export interface ISubmissionRepository {
         fileIds: string[];
         contactId: string;
     }): Promise<void>;
+
+    /**
+     * Finds an active (non-deleted) submission for a contact+event pair,
+     * including its associated payment record.
+     */
+    findActiveSubmissionByContact(
+        contactId: string,
+        eventId: string
+    ): Promise<(FormSubmission & { payment: Payment | null }) | null>;
+
+    /**
+     * Transactionally replaces all answers on an existing submission and
+     * resets submittedAt. Used when overriding a stale or abandoned submission.
+     */
+    replaceSubmissionAnswers(
+        submissionId: string,
+        answers: {
+            fieldId: string;
+            fieldKey: string;
+            valueText?: string;
+            valueNumber?: number;
+            valueBoolean?: boolean;
+            valueDate?: Date;
+            valueJson?: any;
+            fileUrl?: string;
+        }[]
+    ): Promise<FormSubmission>;
 
 }
 
@@ -297,8 +329,21 @@ export class SubmissionsRepository implements ISubmissionRepository {
         }) as Promise<SubmissionWithAnswers | null>
     };
 
-    async findSubmissionsByEvent(eventId: string, options?: { status?: SubmissionStatus; limit?: number; offset?: number; fromDate?: Date; toDate?: Date; }): Promise<{ items: SubmissionListItem[], totalCount: number }> {
-        const where = {
+    async findSubmissionsByEvent(
+        eventId: string,
+        options?: {
+            status?: SubmissionStatus;
+            limit?: number;
+            offset?: number;
+            fromDate?: Date;
+            toDate?: Date;
+            search?: string;
+            paymentStatus?: string;
+            sortOrder?: "asc" | "desc";
+            sortBy?: string;
+        }
+    ): Promise<{ items: SubmissionListItem[], totalCount: number }> {
+        const where: any = {
             eventId,
             isDeleted: false,
             ...(options?.status && { status: options.status }),
@@ -310,14 +355,46 @@ export class SubmissionsRepository implements ISubmissionRepository {
                     }
                 } : {}
             ),
+            // Search across contact name / email / phone
+            ...(options?.search && {
+                contact: {
+                    OR: [
+                        { name: { contains: options.search, mode: "insensitive" } },
+                        { email: { contains: options.search, mode: "insensitive" } },
+                        { phone: { contains: options.search, mode: "insensitive" } },
+                    ],
+                },
+            }),
+            // Filter by payment status
+            ...(options?.paymentStatus && {
+                payment: { status: options.paymentStatus },
+            }),
         };
+
+        let orderBy: any = { submittedAt: options?.sortOrder ?? "desc" };
+        if (options?.sortBy) {
+            const order = options.sortOrder ?? "desc";
+            if (options.sortBy === "name") {
+                orderBy = { contact: { name: order } };
+            } else if (options.sortBy === "email") {
+                orderBy = { contact: { email: order } };
+            } else if (options.sortBy === "phone") {
+                orderBy = { contact: { phone: order } };
+            } else if (options.sortBy === "status") {
+                orderBy = { status: order };
+            } else if (options.sortBy === "paymentStatus") {
+                orderBy = { payment: { status: order } };
+            } else if (options.sortBy === "submittedAt") {
+                orderBy = { submittedAt: order };
+            }
+        }
 
         const [items, totalCount] = await Promise.all([
             prisma.formSubmission.findMany({
                 where,
-                orderBy: { submittedAt: "desc" },
-                ...(options?.limit && { take: options.limit }),
-                ...(options?.offset && { skip: options.offset }),
+                orderBy,
+                ...(options?.limit !== undefined && { take: options.limit }),
+                ...(options?.offset !== undefined && { skip: options.offset }),
                 select: {
                     id: true,
                     eventId: true,
@@ -349,6 +426,66 @@ export class SubmissionsRepository implements ISubmissionRepository {
         ]);
 
         return { items: items as SubmissionListItem[], totalCount };
+    }
+
+    async findActiveSubmissionByContact(
+        contactId: string,
+        eventId: string
+    ): Promise<(FormSubmission & { payment: Payment | null }) | null> {
+        return prisma.formSubmission.findFirst({
+            where: {
+                contactId,
+                eventId,
+                isDeleted: false,
+            },
+            include: { payment: true },
+            orderBy: { submittedAt: "desc" },
+        }) as Promise<(FormSubmission & { payment: Payment | null }) | null>;
+    }
+
+    async replaceSubmissionAnswers(
+        submissionId: string,
+        answers: {
+            fieldId: string;
+            fieldKey: string;
+            valueText?: string;
+            valueNumber?: number;
+            valueBoolean?: boolean;
+            valueDate?: Date;
+            valueJson?: any;
+            fileUrl?: string;
+        }[]
+    ): Promise<FormSubmission> {
+        return prisma.$transaction(async (tx) => {
+            // Remove old answers
+            await tx.submissionAnswer.deleteMany({
+                where: { submissionId },
+            });
+
+            // Insert fresh answers
+            await tx.submissionAnswer.createMany({
+                data: answers.map((a) => ({
+                    submissionId,
+                    fieldId: a.fieldId,
+                    fieldKey: a.fieldKey,
+                    valueText: a.valueText ?? null,
+                    valueNumber: a.valueNumber ?? null,
+                    valueBoolean: a.valueBoolean ?? null,
+                    valueDate: a.valueDate ?? null,
+                    valueJson: a.valueJson ?? null,
+                    fileUrl: a.fileUrl ?? null,
+                })),
+            });
+
+            // Reset submittedAt and ensure status is SUBMITTED
+            return tx.formSubmission.update({
+                where: { id: submissionId },
+                data: {
+                    status: "SUBMITTED",
+                    submittedAt: new Date(),
+                },
+            });
+        });
     }
 
     async findSubmissionsWithAnswersByEvent(

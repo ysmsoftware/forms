@@ -17,6 +17,10 @@ export const submissionFilter = z.object({
     offset: z.coerce.number().min(0).default(0),
     fromDate: z.coerce.date().optional(),
     toDate: z.coerce.date().optional(),
+    search: z.string().max(100).optional(),
+    paymentStatus: z.enum(["CREATED", "PENDING", "SUCCESS", "FAILED", "CANCELLED"]).optional(),
+    sortOrder: z.enum(["asc", "desc"]).default("desc"),
+    sortBy: z.enum(["submittedAt", "name", "email", "phone", "status", "paymentStatus"]).default("submittedAt"),
   }),
 });
 
@@ -61,8 +65,13 @@ export const submissionForm = z.object({
         }
       )
     ).min(1, "At least one answer is required"),
+
+    /** When true, skip the resume-payment check and always replace
+     *  the existing submission's answers ("Start Over" flow). */
+    forceNew: z.boolean().optional(),
   }),
 });
+
 
 
 
