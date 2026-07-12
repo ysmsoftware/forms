@@ -136,4 +136,18 @@ export const EmailTemplates: {
             `,
         }),
     },
+
+    [MessageTemplate.PAYMENT_CONFIRMATION_MESSAGE]: {
+        build: (params) => ({
+            subject: `Payment Confirmed - ${params.eventName}`,
+            html: `
+                <p>Dear ${params.name},</p>
+                <p>We are pleased to confirm that we have successfully received your payment of <strong>₹${params.amount}</strong> for the program: <strong>${params.eventName}</strong>.</p>
+                <p>Your seat/registration is now fully confirmed. Further details about the schedule and session links will be sent to you shortly.</p>
+                <p>Thank you for choosing YSM Info Solution!<br/> - Team YSM Info Solution</p>
+                <hr style="border:none;border-top:1px solid #eee;margin:20px 0;" />
+                <p style="color:#666;font-size:13px;">If you have any doubt or problem, please contact the support email at <a href="mailto:info@ysminfosolution.com">info@ysminfosolution.com</a> or call +91 898 308 3698.</p>
+            `,
+        }),
+    },
 };
