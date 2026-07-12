@@ -236,7 +236,7 @@ export class PaymentService {
                     }
                 });
 
-                if(payment.contactId) {
+                if (payment.contactId) {
                     const msgParams = {
                         organizationId: payment.organizationId,
                         contactId: payment.contactId,
@@ -408,8 +408,8 @@ export class PaymentService {
 
         const event = await this.eventRepo.findById(params.eventId);
         if (!event) throw new NotFoundError("Event not found");
-         
-        if(event.organizationId !== params.organizationId) {
+
+        if (event.organizationId !== params.organizationId) {
             throw new ForbiddenError("UnAuthorized");
         }
 
@@ -432,11 +432,11 @@ export class PaymentService {
         razorpayPaymentId?: string,
         limit: number,
         cursor?: string;
-        status?: PaymentStatus  | undefined
+        status?: PaymentStatus | undefined
     }): Promise<PaymentListResult> {
 
         const limit = Math.min(params.limit ?? 50, 100);
-        
+
         const payments = await this.paymentRepo.allPayments({
             organizationId: params.organizationId,
             ...(params.eventId && { eventId: params.eventId }),

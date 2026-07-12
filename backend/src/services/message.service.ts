@@ -238,6 +238,16 @@ export class MessageService {
             failedMsg.map(async (msg) => {
                 const targetType = type ?? msg.type;
 
+                // Remove existing job from Redis if it exists to prevent jobId collision
+                try {
+                    const oldJob = await messageQueue.getJob(msg.id);
+                    if (oldJob) {
+                        await oldJob.remove();
+                    }
+                } catch (err) {
+                    // Ignore error if job could not be retrieved/removed
+                }
+
                 await prisma.messageLog.update({
                     where: { id: msg.id },
                     data: {
@@ -266,6 +276,16 @@ export class MessageService {
         }
 
         const targetType = type ?? msg.type;
+
+        // Remove existing job from Redis if it exists to prevent jobId collision
+        try {
+            const oldJob = await messageQueue.getJob(id);
+            if (oldJob) {
+                await oldJob.remove();
+            }
+        } catch (err) {
+            // Ignore error if job could not be retrieved/removed
+        }
 
         await prisma.messageLog.update({
             where: { id },
