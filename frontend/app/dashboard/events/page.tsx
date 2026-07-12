@@ -325,7 +325,7 @@ export default function EventsPage() {
                                             <DollarSign className="h-4 w-4 text-green-500 shrink-0" />
                                             <span className="text-sm text-muted-foreground">Revenue:</span>
                                             <span className="text-sm font-semibold ml-auto">
-                                                ₹{!isAnalyticsLoading ? ((a as any)?.totalRevenue ?? 0).toLocaleString("en-IN") : "—"}
+                                                ₹{!isAnalyticsLoading ? (a?.totalRevenue ?? 0).toLocaleString("en-IN") : "—"}
                                             </span>
                                         </div>
                                     </div>

@@ -14,6 +14,7 @@ router.get('/', authenticatedOrgMiddleware, messageController.getMessages);
 router.post('/resolve-params', authenticatedOrgMiddleware, messageController.resolveParams);
 router.post('/send', authenticatedOrgMiddleware, canSend, messageController.send);
 router.post('/retry-failed', authenticatedOrgMiddleware, canSend, messageController.retryFailedMessages);
+router.post('/:id/retry', authenticatedOrgMiddleware, canSend, messageController.retrySingleMessage);
 
 // Bulk send — the backend resolves all submitted contacts for the event.
 // No contactIds are sent from the client.

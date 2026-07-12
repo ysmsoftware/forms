@@ -122,9 +122,20 @@ export interface RetryFailedResponse {
     message: string;
 }
 
-export async function retryFailedMessages(): Promise<RetryFailedResponse> {
+export async function retryFailedMessages(type?: MessageType): Promise<RetryFailedResponse> {
     return apiClient<RetryFailedResponse>("/messages/retry-failed", {
         method: "POST",
+        body: type ? JSON.stringify({ type }) : undefined,
+    });
+}
+
+export async function retrySingleMessage(
+    id: string,
+    body?: { type?: MessageType }
+): Promise<MessageLog> {
+    return apiClient<MessageLog>(`/messages/${id}/retry`, {
+        method: "POST",
+        body: body ? JSON.stringify(body) : undefined,
     });
 }
 

@@ -7,6 +7,9 @@ export interface EventAnalyticsMap {
         totalStarted: number
         totalSubmitted: number
         conversionRate: number
+        totalRevenue?: number
+        pendingRevenue?: number
+        totalPaid?: number
     } | undefined
 }
 

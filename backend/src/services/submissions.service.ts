@@ -161,7 +161,7 @@ export class SubmissionService {
      * 4. Deduplicate or create Contact
      * 5. Deduplication check:
      *    a. If existing submission with SUCCESS payment → 409 already_registered
-     *    b. If existing submission with pending payment < 15min → return resumePayment
+     *    b. If existing submission with pending payment < 10min → return resumePayment
      *    c. Otherwise → replace old submission answers
      * 6. Create new submission + answers (if no existing) or replace (if stale)
      * 7. Update visitSession → submitted
@@ -285,12 +285,12 @@ export class SubmissionService {
                     throw new ConflictError("You are already registered for this event");
                 }
 
-                // B) Pending payment within 15-minute Razorpay window and user hasn't forced a restart
-                const fifteenMinutesAgo = new Date(Date.now() - 15 * 60 * 1000);
+                // B) Pending payment within 10-minute Razorpay window and user hasn't forced a restart
+                const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000);
                 const isPendingRecent =
                     payment &&
                     (payment.status === "CREATED" || payment.status === "PENDING") &&
-                    payment.createdAt > fifteenMinutesAgo;
+                    payment.createdAt > tenMinutesAgo;
 
                 if (isPendingRecent && !forceNew) {
                     // Tell the frontend to show the resume screen

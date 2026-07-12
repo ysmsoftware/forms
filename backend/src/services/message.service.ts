@@ -227,7 +227,7 @@ export class MessageService {
         });
     }
 
-    async retryFailedMessages(organizationId: string) {
+    async retryFailedMessages(organizationId: string, type?: MessageType) {
         let failedMsg =  await this.messageRepo.findFailedMessages(organizationId);
 
         if(!failedMsg || failedMsg.length === 0) {
@@ -236,10 +236,17 @@ export class MessageService {
 
         await Promise.allSettled(
             failedMsg.map(async (msg) => {
-                
-                await this.messageRepo.updateStatus(msg.id, "QUEUED");
-                
-                await this.messageRepo.incrementAttempt(msg.id);
+                const targetType = type ?? msg.type;
+
+                await prisma.messageLog.update({
+                    where: { id: msg.id },
+                    data: {
+                        status: "QUEUED",
+                        type: targetType,
+                        errorMessage: null,
+                        attemptCount: 0
+                    }
+                });
                 
                 await messageQueue.add(
                     "retry-message",
@@ -250,6 +257,33 @@ export class MessageService {
         );
 
         return failedMsg;
+    }
+
+    async retrySingleMessage(organizationId: string, id: string, type?: MessageType) {
+        const msg = await this.messageRepo.findById(id);
+        if (!msg || msg.organizationId !== organizationId) {
+            throw new NotFoundError("Message not found");
+        }
+
+        const targetType = type ?? msg.type;
+
+        await prisma.messageLog.update({
+            where: { id },
+            data: {
+                status: "QUEUED",
+                type: targetType,
+                errorMessage: null,
+                attemptCount: 0
+            }
+        });
+
+        await messageQueue.add(
+            "retry-message",
+            { messageLogId: id },
+            { jobId: id }
+        );
+
+        return msg;
     }
 
 

@@ -135,7 +135,9 @@ export default function Analytics() {
     const displaySubmitted = selectedEvent === "all"
         ? globalStats?.totalSubmissions ?? 0
         : eventStats?.totalSubmitted ?? 0
-    const displayRevenue = globalStats?.totalRevenue ?? 0
+    const displayRevenue = selectedEvent === "all"
+        ? globalStats?.totalRevenue ?? 0
+        : eventStats?.totalRevenue ?? 0
     const totalEvents = globalStats?.totalEvents ?? events.length
 
     const conversionRate = eventStats

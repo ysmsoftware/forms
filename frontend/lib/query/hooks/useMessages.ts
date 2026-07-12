@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "../keys";
-import { getMessages, sendMessage, resolveMessageParams, retryFailedMessages, GetMessagesParams, SendMessageInput } from "@/lib/api/messages";
+import { getMessages, sendMessage, resolveMessageParams, retryFailedMessages, retrySingleMessage, GetMessagesParams, SendMessageInput, MessageType } from "@/lib/api/messages";
 
 export function useMessages(
     params?: GetMessagesParams,
@@ -38,7 +38,17 @@ export function useResolveParams(
 export function useRetryFailedMessages() {
     const qc = useQueryClient();
     return useMutation({
-        mutationFn: () => retryFailedMessages(),
+        mutationFn: (type?: MessageType) => retryFailedMessages(type),
+        onSuccess: () => {
+            qc.invalidateQueries({ queryKey: queryKeys.messages.all });
+        },
+    });
+}
+
+export function useRetrySingleMessage() {
+    const qc = useQueryClient();
+    return useMutation({
+        mutationFn: ({ id, type }: { id: string; type?: MessageType }) => retrySingleMessage(id, { type }),
         onSuccess: () => {
             qc.invalidateQueries({ queryKey: queryKeys.messages.all });
         },

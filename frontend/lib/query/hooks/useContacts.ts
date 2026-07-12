@@ -8,6 +8,7 @@ import {
     getContactMessages,
     getContactTags,
     getContactFiles,
+    updateContact,
 } from "@/lib/api/contacts"
 import { assignTag, removeTag, createTag } from "@/lib/api/tags"
 import { queryKeys } from "../keys"
@@ -117,5 +118,17 @@ export function useContactFiles(id: string) {
         queryKey: queryKeys.contacts.files(id),
         queryFn: () => getContactFiles(id),
         enabled: !!id,
+    })
+}
+
+export function useUpdateContact() {
+    const qc = useQueryClient()
+    return useMutation({
+        mutationFn: ({ id, body }: { id: string; body: { name?: string; email?: string; phone?: string } }) =>
+            updateContact(id, body),
+        onSuccess: (_, { id }) => {
+            qc.invalidateQueries({ queryKey: queryKeys.contacts.all })
+            qc.invalidateQueries({ queryKey: queryKeys.contacts.detail(id) })
+        },
     })
 }

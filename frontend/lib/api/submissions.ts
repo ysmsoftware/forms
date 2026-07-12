@@ -13,7 +13,7 @@ export interface SubmitFormResult {
     submissionId: string
     status: string
     submittedAt: string
-    /** Set when a pending payment within the 15-min window exists */
+    /** Set when a pending payment within the 10-min window exists */
     resumePayment?: boolean
     /** Razorpay order ID to reuse in the resume payment flow */
     existingOrderId?: string

@@ -90,11 +90,30 @@ export class MessageController {
     retryFailedMessages = async (req: Request, res: Response, next: NextFunction) => {
         try {
             const { organizationId } = req.user!;
-             const failedMessages = await this.messageService.retryFailedMessages(organizationId);
+            const { type } = req.body;
+            const failedMessages = await this.messageService.retryFailedMessages(organizationId, type);
 
             return res.status(200).json({ 
                 success: true, 
                 message: `Retried ${failedMessages.length} messages` 
+            });
+        } catch (error) {
+            next(error);
+        }
+    }
+
+    retrySingleMessage = async (req: Request, res: Response, next: NextFunction) => {
+        try {
+            const { organizationId } = req.user!;
+            const id = req.params.id as string;
+            const { type } = req.body;
+
+            const result = await this.messageService.retrySingleMessage(organizationId, id, type);
+
+            return res.status(200).json({
+                success: true,
+                message: "Message queued for retry",
+                data: result
             });
         } catch (error) {
             next(error);

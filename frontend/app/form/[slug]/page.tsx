@@ -362,7 +362,7 @@ export default function PublicForm() {
 
             const result: SubmitFormResult = await submitForm(slug, payload)
 
-            // ── Dedup: backend says a pending payment already exists (within 15 min) ──
+            // ── Dedup: backend says a pending payment already exists (within 10 min) ──
             if (result.resumePayment) {
                 setResumeData({ submissionId: result.submissionId, existingOrderId: result.existingOrderId })
                 setPageState("DUPLICATE_PENDING")
@@ -799,7 +799,7 @@ export default function PublicForm() {
                                         }}
                                     >
                                         <CreditCard className="h-4 w-4" />
-                                        Resume & Pay
+                                        Complete Payment
                                     </Button>
                                     <Button
                                         variant="outline"
@@ -815,7 +815,7 @@ export default function PublicForm() {
                                                 Starting over...
                                             </>
                                         ) : (
-                                            "Start Over (Delete older & create new)"
+                                            "Start Over"
                                         )}
                                     </Button>
                                 </div>

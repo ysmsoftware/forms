@@ -266,17 +266,6 @@ export class PaymentService {
                     });
                 }
 
-                // ── Revenue delta (Feature 5) ──────────────────────────────────
-                // Fire-and-forget Redis increment — no await, no Prisma.
-                // The analytics snapshot worker flushes this delta to persistent storage.
-                const revenueKey = `analytics:event:${payment.eventId}:revenue:delta`;
-                redis.incrby(revenueKey, payment.amount).catch(err =>
-                    logger.warn("Revenue delta increment failed", {
-                        paymentId: payment.id,
-                        err: (err as Error).message,
-                    })
-                );
-                
                 break;
 
             case "payment.failed":

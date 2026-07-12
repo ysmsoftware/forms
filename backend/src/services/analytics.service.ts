@@ -5,6 +5,7 @@ import logger from "../config/logger";
 import { ForbiddenError, NotFoundError } from "../errors/http-errors";
 import pLimit from "p-limit";
 import { prisma } from "../config/db";
+import { convertMinorUnitToMajor } from "../utils/currency";
 
 export class AnalyticsService {
 
@@ -22,7 +23,6 @@ export class AnalyticsService {
         const visitsKey = `analytics:event:${eventId}:visits:delta`;
         const startedKey = `analytics:event:${eventId}:started:delta`;
         const submittedKey = `analytics:event:${eventId}:submitted:delta`;
-        const revenueKey = `analytics:event:${eventId}:revenue:delta`;
 
         const [visits, started, submitted] = await redis.mget(
             visitsKey,
@@ -53,8 +53,8 @@ export class AnalyticsService {
                 submittedDelta,
             });
 
-            // Clear all delta keys including revenue
-            await redis.del(visitsKey, startedKey, submittedKey, revenueKey);
+            // Clear all delta keys
+            await redis.del(visitsKey, startedKey, submittedKey);
 
         } catch (err) {
             logger.error("Snapshot failed", { eventId, error:  (err as Error).message });
@@ -85,13 +85,12 @@ export class AnalyticsService {
         const visitsKey = `analytics:event:${eventId}:visits:delta`;
         const startedKey = `analytics:event:${eventId}:started:delta`;
         const submittedKey = `analytics:event:${eventId}:submitted:delta`;
-        const revenueKey = `analytics:event:${eventId}:revenue:delta`;
 
         // Run DB + Redis reads in parallel
-        const [dbAnalytics, [visitsDelta, startedDelta, submittedDelta, revenueDelta], paymentStats] =
+        const [dbAnalytics, [visitsDelta, startedDelta, submittedDelta], paymentStats] =
             await Promise.all([
                 this.analyticsRepo.getEventAnalytics(organizationId, eventId),
-                redis.mget(visitsKey, startedKey, submittedKey, revenueKey),
+                redis.mget(visitsKey, startedKey, submittedKey),
                 event.paymentEnabled
                     ? prisma.payment.aggregate({
                         where: { eventId, organizationId, status: "SUCCESS" },
@@ -104,11 +103,10 @@ export class AnalyticsService {
         const visits = (dbAnalytics?.totalVisits || 0) + Number(visitsDelta || 0);
         const started = (dbAnalytics?.totalStarted || 0) + Number(startedDelta || 0);
         const submitted = (dbAnalytics?.totalSubmitted || 0) + Number(submittedDelta || 0);
-        const pendingRevenue = Number(revenueDelta || 0);
 
         const totalPaid = paymentStats?._count?.id;
         const dbRevenue = paymentStats?._sum?.amount || 0;
-        const totalRevenue = dbRevenue + pendingRevenue;
+        const totalRevenue = convertMinorUnitToMajor(dbRevenue, event.paymentConfig?.currency || "INR");
 
         const conversionRate = started === 0 ? 0 : Number(((submitted / started) * 100).toFixed(2));
 
@@ -119,11 +117,11 @@ export class AnalyticsService {
             totalSubmitted: submitted,
             conversionRate,
             lastUpdated: dbAnalytics?.lastUpdated ?? null,
-            /** Pending revenue (paise) not yet flushed to DB by snapshot worker */
-            pendingRevenue,
+            /** Pending revenue not yet flushed to DB */
+            pendingRevenue: 0,
             /** Count of SUCCESS payments — only present when paymentEnabled */
             ...(totalPaid !== undefined && { totalPaid }),
-            /** Total revenue in paise (DB + Redis pending) — only present when paymentEnabled */
+            /** Total revenue in major unit — only present when paymentEnabled */
             ...(paymentStats !== undefined && { totalRevenue }),
         }
 
@@ -131,7 +129,11 @@ export class AnalyticsService {
 
     // Admin: dashboard global stats
     async getGlobalStats(organizationId: string) {
-        return this.analyticsRepo.getGlobalStats(organizationId);
+        const stats = await this.analyticsRepo.getGlobalStats(organizationId);
+        return {
+            ...stats,
+            totalRevenue: convertMinorUnitToMajor(stats.totalRevenue, "INR"),
+        };
     }
 
     async getEventAnalyticsRange(eventId: string, organizationId: string, days: number) {

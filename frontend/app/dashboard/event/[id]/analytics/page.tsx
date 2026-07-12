@@ -69,7 +69,7 @@ export default function EventAnalytics() {
                     style: 'currency',
                     currency: 'INR',
                     maximumFractionDigits: 0,
-                }).format((analytics?.totalRevenue ?? 0) / 100)
+                }).format(analytics?.totalRevenue ?? 0)
                 : "₹0",
             icon: DollarSign,
             color: "text-emerald-600"

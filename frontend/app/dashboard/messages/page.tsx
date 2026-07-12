@@ -1,7 +1,8 @@
 "use client"
 
 import { useState, useMemo, useRef, useEffect } from "react"
-import { useMessages, useSendMessage, useRetryFailedMessages } from "@/lib/query/hooks/useMessages"
+import { useMessages, useSendMessage, useRetryFailedMessages, useRetrySingleMessage, useResolveParams } from "@/lib/query/hooks/useMessages"
+import { useUpdateContact } from "@/lib/query/hooks/useContacts"
 import type { MessageType, MessageTemplate, MessageLog } from "@/lib/api/messages"
 import { cn } from "@/lib/utils"
 import {
@@ -17,6 +18,11 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Card, CardContent } from "@/components/ui/card"
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
+import {
+    Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
+} from "@/components/ui/dialog"
+import { Label } from "@/components/ui/label"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { toast } from "sonner"
 import { Send, Mail, Phone, MessageSquare, RefreshCw, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, ChevronsUpDown } from "lucide-react"
 import { SendMessageDialog } from "@/components/send-message-dialog"
@@ -42,6 +48,8 @@ export default function MessagesPage() {
     const [sortKey, setSortKey] = useState<"sentAt" | "createdAt" | "contact" | "status">("createdAt")
     const [sortDir, setSortDir] = useState<"asc" | "desc">("desc")
     const [retryingAll, setRetryingAll] = useState(false)
+    const [retrySingleMsg, setRetrySingleMsg] = useState<MessageLog | null>(null)
+    const [retryAllOpen, setRetryAllOpen] = useState(false)
     const PAGE_SIZE = 15
     const [currentPage, setCurrentPage] = useState(1)
 
@@ -111,7 +119,7 @@ export default function MessagesPage() {
     const handleRetryAllFailed = async () => {
         setRetryingAll(true)
         try {
-            const result = await retryFailedMessages.mutateAsync()
+            const result = await retryFailedMessages.mutateAsync(undefined)
             toast.info(result.message)
         } catch (error) {
             toast.error("Failed to retry messages")
@@ -179,13 +187,10 @@ export default function MessagesPage() {
                             <Button
                                 variant="outline"
                                 className="border-red-200 text-red-600 hover:bg-red-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950/30"
-                                onClick={handleRetryAllFailed}
-                                disabled={retryingAll}
+                                onClick={() => setRetryAllOpen(true)}
                             >
-                                {retryingAll
-                                    ? <><RefreshCw className="h-4 w-4 mr-2 animate-spin" />Retrying...</>
-                                    : <><RefreshCw className="h-4 w-4 mr-2" />Retry All Failed ({stats.failed})</>
-                                }
+                                <RefreshCw className="h-4 w-4 mr-2" />
+                                Retry All Failed ({stats.failed})
                             </Button>
                         )}
                         <SendMessageDialog
@@ -342,26 +347,10 @@ export default function MessagesPage() {
                                                     <Button
                                                         variant="ghost"
                                                         size="sm"
-                                                        onClick={async () => {
-                                                            setResendingId(m.id)
-                                                            try {
-                                                                await sendMessage.mutateAsync({
-                                                                    contactId: m.contactId,
-                                                                    eventId: m.eventId,
-                                                                    type: m.type,
-                                                                    template: m.template as MessageTemplate,
-                                                                })
-                                                                toast.success("Retry command sent")
-                                                            } catch (err: any) {
-                                                                toast.error("Failed to retry message")
-                                                            } finally {
-                                                                setResendingId(null)
-                                                            }
-                                                        }}
-                                                        disabled={resendingId === m.id}
+                                                        onClick={() => setRetrySingleMsg(m)}
                                                     >
-                                                        <RefreshCw className={cn("h-4 w-4 mr-2", resendingId === m.id ? "animate-spin" : "")} />
-                                                        {resendingId === m.id ? "Sending..." : "Resend"}
+                                                        <RefreshCw className="h-4 w-4 mr-2" />
+                                                        Resend
                                                     </Button>
                                                 </div>
                                             </TableCell>
@@ -501,7 +490,273 @@ export default function MessagesPage() {
                         )}
                     </SheetContent>
                 </Sheet>
+
+                {retrySingleMsg && (
+                    <ResendSingleDialog
+                        messageLog={retrySingleMsg}
+                        onClose={() => setRetrySingleMsg(null)}
+                    />
+                )}
+
+                {retryAllOpen && (
+                    <RetryAllFailedDialog
+                        failedCount={stats.failed}
+                        onClose={() => setRetryAllOpen(false)}
+                    />
+                )}
             </div>
         </TooltipProvider>
     )
 }
+
+// Child Dialog Components
+interface ResendSingleDialogProps {
+    messageLog: MessageLog
+    onClose: () => void
+}
+
+function ResendSingleDialog({ messageLog, onClose }: ResendSingleDialogProps) {
+    const [type, setType] = useState<MessageType>(messageLog.type)
+    const [name, setName] = useState(messageLog.contact?.name ?? "")
+    const [email, setEmail] = useState(messageLog.contact?.email ?? "")
+    const [phone, setPhone] = useState(messageLog.contact?.phone ?? "")
+    const [loading, setLoading] = useState(false)
+
+    const updateContact = useUpdateContact()
+    const retrySingle = useRetrySingleMessage()
+
+    const { data: resolveResult, isLoading: resolving } = useResolveParams({
+        contactId: messageLog.contactId,
+        eventId: messageLog.eventId,
+        template: messageLog.template
+    })
+
+    const isContactChanged = 
+        name !== (messageLog.contact?.name ?? "") ||
+        email !== (messageLog.contact?.email ?? "") ||
+        phone !== (messageLog.contact?.phone ?? "")
+
+    const isPhoneMissing = type === "WHATSAPP" && !phone.trim()
+    const isEmailMissing = type === "EMAIL" && !email.trim()
+    const canSubmit = !isPhoneMissing && !isEmailMissing && !loading
+
+    const handleSubmit = async (e: React.FormEvent) => {
+        e.preventDefault()
+        if (!canSubmit) return
+
+        setLoading(true)
+        try {
+            if (isContactChanged) {
+                await updateContact.mutateAsync({
+                    id: messageLog.contactId,
+                    body: { name, email, phone }
+                })
+                toast.success("Contact details updated globally")
+            }
+
+            await retrySingle.mutateAsync({
+                id: messageLog.id,
+                type
+            })
+
+            toast.success("Message successfully queued for retry")
+            onClose()
+        } catch (err: any) {
+            toast.error(err.message ?? "Failed to retry message")
+        } finally {
+            setLoading(false)
+        }
+    }
+
+    return (
+        <Dialog open={true} onOpenChange={(open) => { if (!open) onClose() }}>
+            <DialogContent className="sm:max-w-md overflow-hidden flex flex-col max-h-[90vh]">
+                <DialogHeader className="px-1">
+                    <DialogTitle className="text-xl font-semibold tracking-tight">Resend Message</DialogTitle>
+                    <DialogDescription>
+                        Switch the messaging channel or update destination details below.
+                    </DialogDescription>
+                </DialogHeader>
+
+                <form onSubmit={handleSubmit} className="space-y-5 overflow-y-auto px-1 flex-1 py-1">
+                    <div className="space-y-2">
+                        <Label className="text-sm font-medium">Delivery Channel</Label>
+                        <Tabs value={type} onValueChange={(val) => setType(val as MessageType)} className="w-full">
+                            <TabsList className="grid w-full grid-cols-2">
+                                <TabsTrigger value="WHATSAPP" className="flex items-center gap-2">
+                                    <MessageSquare className="h-4 w-4" /> WhatsApp
+                                </TabsTrigger>
+                                <TabsTrigger value="EMAIL" className="flex items-center gap-2">
+                                    <Mail className="h-4 w-4" /> Email
+                                </TabsTrigger>
+                            </TabsList>
+                        </Tabs>
+                    </div>
+
+                    <div className="space-y-4 rounded-lg border border-border/80 bg-accent/10 p-4">
+                        <p className="text-xs font-semibold uppercase text-muted-foreground tracking-wider mb-2">Destination Resolver</p>
+                        
+                        <div className="space-y-3">
+                            <div className="space-y-1">
+                                <Label htmlFor="contact-name" className="text-xs">Contact Name</Label>
+                                <Input
+                                    id="contact-name"
+                                    value={name}
+                                    onChange={(e) => setName(e.target.value)}
+                                    placeholder="Name"
+                                />
+                              </div>
+
+                              <div className="space-y-1">
+                                  <Label htmlFor="contact-phone" className="text-xs">Phone Number</Label>
+                                  <Input
+                                      id="contact-phone"
+                                      value={phone}
+                                      onChange={(e) => setPhone(e.target.value)}
+                                      placeholder="e.g. +919988776655"
+                                      className={cn(isPhoneMissing && "border-red-500 focus-visible:ring-red-500")}
+                                  />
+                                  {isPhoneMissing && (
+                                      <p className="text-xs text-red-500 font-medium">WhatsApp requires a valid contact number.</p>
+                                  )}
+                              </div>
+
+                              <div className="space-y-1">
+                                  <Label htmlFor="contact-email" className="text-xs">Email Address</Label>
+                                  <Input
+                                      id="contact-email"
+                                      value={email}
+                                      onChange={(e) => setEmail(e.target.value)}
+                                      placeholder="e.g. user@domain.com"
+                                      className={cn(isEmailMissing && "border-red-500 focus-visible:ring-red-500")}
+                                      type="email"
+                                  />
+                                  {isEmailMissing && (
+                                      <p className="text-xs text-red-500 font-medium">Email channel requires a valid email address.</p>
+                                  )}
+                              </div>
+                          </div>
+                      </div>
+
+                      <div className="space-y-2">
+                          <Label className="text-xs font-semibold uppercase text-muted-foreground tracking-wider block">Resolved Parameters</Label>
+                          {resolving ? (
+                              <div className="h-20 bg-muted animate-pulse rounded-md" />
+                          ) : (
+                              <div className="max-h-[140px] overflow-y-auto border rounded-md p-3 text-xs bg-muted/30 font-mono space-y-1 divide-y divide-border/40">
+                                  {resolveResult?.resolved && Object.entries(resolveResult.resolved).map(([key, val]) => (
+                                      <div key={key} className="flex justify-between py-1 first:pt-0 last:pb-0">
+                                          <span className="text-muted-foreground">{key}:</span>
+                                          <span className="font-semibold text-foreground truncate max-w-[200px]" title={val}>
+                                              {key === "name" && name ? name : val}
+                                          </span>
+                                      </div>
+                                  ))}
+                                  {(!resolveResult?.resolved || Object.keys(resolveResult.resolved).length === 0) && (
+                                      <span className="text-muted-foreground">No params required.</span>
+                                  )}
+                              </div>
+                          )}
+                          {resolveResult?.missing && resolveResult.missing.length > 0 && (
+                              <div className="text-xs text-amber-600 bg-amber-50 dark:bg-amber-950/20 dark:text-amber-400 p-2 rounded-md font-medium">
+                                  Warning: Missing required parameters: {resolveResult.missing.join(", ")}
+                              </div>
+                          )}
+                      </div>
+
+                      <DialogFooter className="pt-2">
+                          <Button type="button" variant="outline" onClick={onClose} disabled={loading}>
+                              Cancel
+                          </Button>
+                          <Button type="submit" disabled={!canSubmit}>
+                              {loading ? (
+                                  <><RefreshCw className="h-4 w-4 mr-2 animate-spin" />Queuing...</>
+                              ) : (
+                                  <><Send className="h-4 w-4 mr-2" />Resend Message</>
+                              )}
+                          </Button>
+                      </DialogFooter>
+                  </form>
+              </DialogContent>
+          </Dialog>
+      )
+  }
+
+  interface RetryAllFailedDialogProps {
+      failedCount: number;
+      onClose: () => void;
+  }
+
+  function RetryAllFailedDialog({ failedCount, onClose }: RetryAllFailedDialogProps) {
+      const [type, setType] = useState<"KEEP" | MessageType>("KEEP")
+      const [loading, setLoading] = useState(false)
+      const retryAll = useRetryFailedMessages()
+
+      const handleSubmit = async (e: React.FormEvent) => {
+          e.preventDefault()
+          setLoading(true)
+          try {
+              const result = await retryAll.mutateAsync(type === "KEEP" ? undefined : type)
+              toast.success(result.message)
+              onClose()
+          } catch (error) {
+              toast.error("Failed to retry messages")
+          } finally {
+              setLoading(false)
+          }
+      }
+
+      return (
+          <Dialog open={true} onOpenChange={(open) => { if (!open) onClose() }}>
+              <DialogContent className="sm:max-w-md">
+                  <DialogHeader>
+                      <DialogTitle className="text-xl font-bold tracking-tight">Retry All Failed Messages</DialogTitle>
+                      <DialogDescription>
+                          This will queue all {failedCount} failed messages for reprocessing.
+                      </DialogDescription>
+                  </DialogHeader>
+
+                  <form onSubmit={handleSubmit} className="space-y-5">
+                      <div className="space-y-2">
+                          <Label className="text-sm font-medium">Destination Channel Conversion</Label>
+                          <Select value={type} onValueChange={(val) => setType(val as any)}>
+                              <SelectTrigger className="w-full">
+                                  <SelectValue placeholder="Select retry channel options" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                  <SelectItem value="KEEP">Keep Original Channels</SelectItem>
+                                  <SelectItem value="WHATSAPP">Convert All to WhatsApp</SelectItem>
+                                  <SelectItem value="EMAIL">Convert All to Email</SelectItem>
+                              </SelectContent>
+                          </Select>
+                      </div>
+
+                      {type === "WHATSAPP" && (
+                          <div className="rounded-md bg-amber-50 dark:bg-amber-950/20 p-3 text-xs text-amber-600 dark:text-amber-400 font-medium">
+                              WhatsApp Alert: Messages converted to WhatsApp will fail if the contact lacks a registered phone number.
+                          </div>
+                      )}
+
+                      {type === "EMAIL" && (
+                          <div className="rounded-md bg-amber-50 dark:bg-amber-950/20 p-3 text-xs text-amber-600 dark:text-amber-400 font-medium">
+                              Email Alert: Messages converted to Email will fail if the contact lacks a registered email address.
+                          </div>
+                      )}
+
+                      <DialogFooter>
+                          <Button type="button" variant="outline" onClick={onClose} disabled={loading}>
+                              Cancel
+                          </Button>
+                          <Button type="submit" disabled={loading} variant="destructive">
+                              {loading ? (
+                                  <><RefreshCw className="h-4 w-4 mr-2 animate-spin" />Queuing...</>
+                              ) : (
+                                  <><RefreshCw className="h-4 w-4 mr-2" />Queue All Retries</>
+                              )}
+                          </Button>
+                      </DialogFooter>
+                  </form>
+              </DialogContent>
+          </Dialog>
+      )
+  }
