@@ -9,6 +9,8 @@ export interface IAnalyticsRepository {
         visitsDelta: number;
         startedDelta: number;
         submittedDelta: number;
+        /** Authoritative count from FormSubmission rows; overwrites totalSubmitted (self-heals drift). */
+        submittedTotal: number;
     }): Promise<EventAnalytics>;
 
     getEventAnalytics(organizationId: string, eventId: string): Promise<EventAnalytics | null>;
@@ -30,34 +32,36 @@ export class AnalyticsRepository implements IAnalyticsRepository {
         visitsDelta: number;
         startedDelta: number;
         submittedDelta: number;
+        /** Authoritative count from FormSubmission rows; overwrites totalSubmitted (self-heals drift). */
+        submittedTotal: number;
     }): Promise<EventAnalytics> {
 
         const deltaConversionRate = this.computeRate(data.startedDelta, data.submittedDelta);
 
-        return  prisma.eventAnalytics.upsert({
+        return prisma.eventAnalytics.upsert({
             where: { eventId: data.eventId },
-                create: {
-                    organizationId: data.organizationId,
-                    eventId: data.eventId,
-                    totalVisits: data.visitsDelta,
-                    totalStarted: data.startedDelta,
-                    totalSubmitted: data.submittedDelta,
-                    conversionRate: this.computeRate(data.startedDelta, data.submittedDelta),
-                    lastUpdated: new Date(),
-                },
-                update: {
-                    totalVisits: { increment: data.visitsDelta },
-                    totalStarted: { increment: data.startedDelta },
-                    totalSubmitted: { increment: data.submittedDelta },
-                    conversionRate: deltaConversionRate,
-                    lastUpdated: new Date(),
-                },
+            create: {
+                organizationId: data.organizationId,
+                eventId: data.eventId,
+                totalVisits: data.visitsDelta,
+                totalStarted: data.startedDelta,
+                totalSubmitted: data.submittedTotal,
+                conversionRate: this.computeRate(data.startedDelta, data.submittedDelta),
+                lastUpdated: new Date(),
+            },
+            update: {
+                totalVisits: { increment: data.visitsDelta },
+                totalStarted: { increment: data.startedDelta },
+                totalSubmitted: data.submittedTotal,
+                conversionRate: deltaConversionRate,
+                lastUpdated: new Date(),
+            },
         })
     }
 
     async getEventAnalytics(organizationId: string, eventId: string,): Promise<EventAnalytics | null> {
         return prisma.eventAnalytics.findUnique({
-            where: {  organizationId, eventId },
+            where: { organizationId, eventId },
         });
     }
 

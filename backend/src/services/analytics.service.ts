@@ -34,10 +34,6 @@ export class AnalyticsService {
         const startedDelta = Number(started || 0);
         const submittedDelta = Number(submitted || 0);
 
-        if (!visitsDelta && !startedDelta && !submittedDelta) {
-            return;
-        }
-
         const event = await this.eventRepo.findById(eventId);
         if (!event) {
             logger.warn("Snapshot skipped - Event not found during snapshot", { eventId });
@@ -45,19 +41,27 @@ export class AnalyticsService {
         }
 
         try {
+            // Drop the submitted delta BEFORE counting: a submit racing in between can only be
+            // double-counted until the next snapshot (self-heals), never lost.
+            await redis.del(submittedKey);
+            const submittedTotal = await prisma.formSubmission.count({
+                where: { eventId, organizationId: event.organizationId, isDeleted: false, status: "SUBMITTED" },
+            });
+
             await this.analyticsRepo.incrementEventTotals({
                 organizationId: event.organizationId,
                 eventId,
                 visitsDelta,
                 startedDelta,
                 submittedDelta,
+                submittedTotal,
             });
 
-            // Clear all delta keys
-            await redis.del(visitsKey, startedKey, submittedKey);
+            // Clear the remaining delta keys
+            await redis.del(visitsKey, startedKey);
 
         } catch (err) {
-            logger.error("Snapshot failed", { eventId, error:  (err as Error).message });
+            logger.error("Snapshot failed", { eventId, error: (err as Error).message });
             throw err;
         }
 
@@ -78,7 +82,7 @@ export class AnalyticsService {
         const event = await this.eventRepo.findById(eventId);
         if (!event) throw new NotFoundError("event not found");
 
-        if(!event.organizationId || event.organizationId !== organizationId) {
+        if (!event.organizationId || event.organizationId !== organizationId) {
             throw new ForbiddenError("Unauthorized");
         }
 
@@ -143,7 +147,7 @@ export class AnalyticsService {
         const event = await this.eventRepo.findById(eventId);
         if (!event) throw new NotFoundError("event not found");
 
-        if(!event.organizationId || event.organizationId !== organizationId) {
+        if (!event.organizationId || event.organizationId !== organizationId) {
             throw new ForbiddenError("Unauthorized");
         }
 

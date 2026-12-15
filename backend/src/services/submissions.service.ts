@@ -328,8 +328,10 @@ export class SubmissionService {
 
                 // Redis analytics
                 try {
-                    const submittedKey = `analytics:event:${event.id}:submitted:delta`;
-                    await this.incrWithTTL(submittedKey, 7 * 24 * 60 * 60);
+                    // Re-submits edit an already-counted row; only count it if it wasn't SUBMITTED yet.
+                    if (existing.status !== "SUBMITTED") {
+                        await this.incrWithTTL(`analytics:event:${event.id}:submitted:delta`, 7 * 24 * 60 * 60);
+                    }
                     await redis.sadd("analytics:activeEvents", event.id);
                     await redis.del(`draft:form:${form.id}:visitor:${dbVisitor.id}`);
                 } catch (err) {
@@ -402,7 +404,7 @@ export class SubmissionService {
     async getSubmissionById(id: string, organizationId: string): Promise<AdminSubmissionResponseDTO> {
         const submission = await this.submissionRepo.findSubmissionById(id);
         if (!submission) throw new NotFoundError("Submission not found");
-        if(submission.organizationId !== organizationId) throw new ForbiddenError("Unauthorized");
+        if (submission.organizationId !== organizationId) throw new ForbiddenError("Unauthorized");
 
         const response: AdminSubmissionResponseDTO = {
             id: submission.id,
@@ -477,8 +479,8 @@ export class SubmissionService {
 
 
         const event = await this.eventRepo.findById(eventId);
-        if(!event) throw new NotFoundError("Event not found");
-        if(event.organizationId !== organizationId) throw new ForbiddenError("Unauthorized");
+        if (!event) throw new NotFoundError("Event not found");
+        if (event.organizationId !== organizationId) throw new ForbiddenError("Unauthorized");
 
         const { items: submissions, totalCount } = await this.submissionRepo.findSubmissionsByEvent(
             eventId,
@@ -567,7 +569,7 @@ export class SubmissionService {
                 Date.now(),
                 visitor.id
             );
-            
+
             //  
             await redis.expire(`dropoff:active:event:${event.id}`, 60 * 60 * 24);
 
