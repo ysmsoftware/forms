@@ -2,6 +2,7 @@ import cron from "node-cron";
 import { AnalyticsService } from "../services/analytics.service";
 import logger from "../config/logger";
 import { redis } from "../config/redis";
+import { prisma } from "../config/db";
 import { workerRegistry } from "./worker.registry";
 import { Worker } from "node:worker_threads";
 import { EventRepository } from "../repositories/event.repo";
@@ -59,7 +60,20 @@ export class AnalyticsWorker {
         }
     }
 
+    // On boot, queue every event with analytics for one reconcile so idle events
+    // with drifted totals are corrected too (the worker otherwise only visits events with activity).
+    async queueAllEventsForReconcile() {
+        try {
+            const rows = await prisma.eventAnalytics.findMany({ select: { eventId: true } });
+            if (rows.length) await redis.sadd("analytics:activeEvents", ...rows.map(r => r.eventId));
+        } catch (err) {
+            logger.error("Analytics boot reconcile queue failed", err);
+        }
+    }
+
     start(){
+        void this.queueAllEventsForReconcile();
+
         cron.schedule("*/15 * * * *", async() => {
             await this.flushAllEvents();
         });
