@@ -230,7 +230,7 @@ function drawInternshipCertificate(
     doc.fontSize(8)
         .font('Helvetica-Bold')
         .fillColor('#8b9dc3') // A bluish/grey color based on the screenshot
-        .text('Office No. 2, 1st floor, Dhanraj Apt., Ambad Police Station Road, Nashik - 422 009.', margin, footerY, {
+        .text('Office no 2, First floor, Dhandai apartment, Besides Sub Registrar office, Near Ambad Road, Rane Nagar, Nashik 422009.', margin, footerY, {
             align: 'center',
             width: contentWidth
         });
