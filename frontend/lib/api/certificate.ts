@@ -134,11 +134,15 @@ export async function issueCertificate(
 }
 
 export async function issueCertificateBulk(
-    submissionIds: string[]
+    submissionIds: string[],
+    paramOverrides?: Record<string, string>
 ): Promise<BulkIssueCertificateResult> {
     return apiClient<BulkIssueCertificateResult>(`/certificates/generate`, {
         method: "POST",
-        body: JSON.stringify({ submissionIds }),
+        body: JSON.stringify({
+            submissionIds,
+            ...(paramOverrides && Object.keys(paramOverrides).length > 0 && { paramOverrides }),
+        }),
     })
 }
 
@@ -166,11 +170,12 @@ export async function verifyCertificate(
 }
 
 export async function resolveCertificateParams(
-    submissionId: string
-): Promise<{ resolved: Record<string, string>; missing: string[] }> {
+    input: string | { submissionId?: string; eventId?: string }
+): Promise<{ resolved: Record<string, string>; missing: string[]; templateType?: CertificateTemplateType }> {
+    const body = typeof input === "string" ? { submissionId: input } : input;
     return apiClient(`/certificates/resolve-params`, {
         method: "POST",
-        body: JSON.stringify({ submissionId }),
+        body: JSON.stringify(body),
     })
 }
 

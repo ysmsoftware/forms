@@ -147,12 +147,14 @@ export class CertificateController {
 
     resolveParams = async (req: Request, res: Response, next: NextFunction) => {
         try {
-             const { organizationId } = req.user!;
-            const { submissionId } = req.body;
-            if (!submissionId) {
-                return res.status(400).json({ success: false, message: "submissionId is required" });
+            const { organizationId } = req.user!;
+            const { submissionId, eventId } = req.body;
+            if (!submissionId && !eventId) {
+                return res.status(400).json({ success: false, message: "submissionId or eventId is required" });
             }
-            const result = await this.certificateService.resolveCertificateParams(organizationId, submissionId);
+            const result = submissionId
+                ? await this.certificateService.resolveCertificateParams(organizationId, submissionId)
+                : await this.certificateService.resolveParamsForEvent(organizationId, eventId);
             return res.status(200).json({ success: true, data: result });
         } catch (error) {
             next(error);

@@ -6,6 +6,12 @@ import { resolveCertificateParams } from "@/lib/api/certificate"
 import { useEvents } from "@/lib/query/hooks/useEvents"
 import { useSubmissionsByEvent } from "@/lib/query/hooks/useSubmissions"
 import { matchesContactQuery } from "@/lib/search"
+import {
+    hasMissingRequiredCertificateParams,
+    mergeCertificateOverrides,
+    type ResolvedCertificateParamsData,
+} from "@/lib/certificate-fields"
+import { CertificateParamsPanel } from "@/components/certificate-params-panel"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -65,7 +71,7 @@ export function IssueCertificateDialog({
     const [bulkProgress, setBulkProgress] = useState<{ issued: number; total: number } | null>(null)
 
     const [paramOverrides, setParamOverrides] = useState<Record<string, string>>({})
-    const [resolvedParams, setResolvedParams] = useState<{ resolved: Record<string, string>; missing: string[] } | null>(null)
+    const [resolvedParams, setResolvedParams] = useState<ResolvedCertificateParamsData | null>(null)
     const [isResolvingParams, setIsResolvingParams] = useState(false)
 
     // Debounce single & bulk contact searches
@@ -173,20 +179,36 @@ export function IssueCertificateDialog({
     }, [open, preSelectedContactIds])
 
     useEffect(() => {
-        const submissionId = effectiveSubmissionMap[contactId]
-        if (mode !== "single" || !contactId || !submissionId) {
-            setResolvedParams(null)
-            return
+        if (!open) return
+
+        if (mode === "single") {
+            const submissionId = effectiveSubmissionMap[contactId]
+            if (!contactId || !submissionId) {
+                setResolvedParams(null)
+                return
+            }
+            setIsResolvingParams(true)
+            resolveCertificateParams({ submissionId })
+                .then(setResolvedParams)
+                .catch(() => setResolvedParams(null))
+                .finally(() => setIsResolvingParams(false))
+        } else {
+            if (!eventId) {
+                setResolvedParams(null)
+                return
+            }
+            setIsResolvingParams(true)
+            resolveCertificateParams({ eventId })
+                .then(setResolvedParams)
+                .catch(() => setResolvedParams(null))
+                .finally(() => setIsResolvingParams(false))
         }
-        setIsResolvingParams(true)
-        resolveCertificateParams(submissionId)
-            .then(setResolvedParams)
-            .catch(() => setResolvedParams(null))
-            .finally(() => setIsResolvingParams(false))
-    }, [contactId, mode, effectiveSubmissionMap])
+    }, [open, contactId, eventId, mode, effectiveSubmissionMap])
 
     // ── Core logic ──────────────────────────────────────────────────────────
     async function handleIssue() {
+        const mergedOverrides = mergeCertificateOverrides(resolvedParams?.resolved, paramOverrides)
+
         if (mode === "single") {
             const submissionId = effectiveSubmissionMap[contactId]
             if (!submissionId) {
@@ -194,12 +216,7 @@ export function IssueCertificateDialog({
                 return
             }
 
-            const fullOverrides = {
-                ...(resolvedParams?.resolved || {}),
-                ...paramOverrides
-            }
-
-            issueSingle.mutate({ submissionId, paramOverrides: fullOverrides }, {
+            issueSingle.mutate({ submissionId, paramOverrides: mergedOverrides }, {
                 onSuccess: () => {
                     const c = selectedContact ?? singleContacts.find(c => c.id === contactId)
                     toast.success(`Certificate queued for ${c?.name || "contact"}.`)
@@ -211,7 +228,7 @@ export function IssueCertificateDialog({
                 },
             })
         } else {
-            // Bulk: loop sequentially
+            // Bulk: loop sequentially with shared template parameter overrides
             const contactsWithSubmissions = selectedContacts.filter(cId => !!effectiveSubmissionMap[cId])
             const results: { contactId: string; success: boolean; error?: string }[] = []
             setBulkProgress({ issued: 0, total: contactsWithSubmissions.length })
@@ -220,7 +237,7 @@ export function IssueCertificateDialog({
                 const cId = contactsWithSubmissions[i]
                 const submissionId = effectiveSubmissionMap[cId]
                 try {
-                    await issueSingle.mutateAsync(submissionId)
+                    await issueSingle.mutateAsync({ submissionId, paramOverrides: mergedOverrides })
                     results.push({ contactId: cId, success: true })
                 } catch (err: any) {
                     results.push({ contactId: cId, success: false, error: err.message })
@@ -245,13 +262,12 @@ export function IssueCertificateDialog({
     }
 
     // ── Disabled logic ──────────────────────────────────────────────────────
-    const hasUnfilledMissing = mode === "single" && resolvedParams
-        ? resolvedParams.missing.some(field => !paramOverrides[field]?.trim())
-        : false
+    const hasUnfilledMissing = hasMissingRequiredCertificateParams(resolvedParams, paramOverrides)
 
     const issueDisabled =
         (mode === "single" && (!contactId || !effectiveSubmissionMap[contactId])) ||
         (mode === "bulk" && selectedContacts.filter(cId => !!effectiveSubmissionMap[cId]).length === 0) ||
+        isResolvingParams ||
         issueSingle.isPending ||
         bulkProgress !== null ||
         hasUnfilledMissing
@@ -360,54 +376,15 @@ export function IssueCertificateDialog({
                         </div>
 
                         {/* ── Params Preview ─────────────────────── */}
-                        {mode === "single" && contactId && (
-                            <div className="space-y-3">
-                                <div className="flex items-center gap-2">
-                                    <label className="text-sm font-medium">Certificate Parameters</label>
-                                    {isResolvingParams && <RefreshCw className="h-3 w-3 animate-spin text-muted-foreground" />}
-                                </div>
-
-                                {resolvedParams && !isResolvingParams && (
-                                    <div className="rounded-md border bg-muted/30 p-3 space-y-2">
-                                        {Object.entries(resolvedParams.resolved).map(([key, value]) => (
-                                            <div key={key} className="flex items-start gap-2 text-xs">
-                                                <span className="text-muted-foreground capitalize min-w-[80px] shrink-0 pt-0.5">
-                                                    {key}
-                                                </span>
-                                                <span className="text-foreground font-medium break-all">
-                                                    {value || <span className="text-muted-foreground italic">empty</span>}
-                                                </span>
-                                            </div>
-                                        ))}
-
-                                        {resolvedParams.missing.length > 0 && (
-                                            <div className="border-t pt-2 mt-2">
-                                                <p className="text-xs font-semibold text-amber-600 mb-2 flex items-center gap-1">
-                                                    <span>⚠</span>
-                                                    {resolvedParams.missing.length} field{resolvedParams.missing.length !== 1 ? "s" : ""} missing
-                                                </p>
-                                                {resolvedParams.missing.map((field) => (
-                                                    <div key={field} className="space-y-1 mb-2">
-                                                        <label className="text-xs font-medium capitalize text-muted-foreground">{field}</label>
-                                                        <Input
-                                                            className="h-7 text-xs"
-                                                            placeholder={`Enter ${field}...`}
-                                                            value={paramOverrides[field] ?? ""}
-                                                            onChange={(e) => setParamOverrides(prev => ({ ...prev, [field]: e.target.value }))}
-                                                        />
-                                                    </div>
-                                                ))}
-                                            </div>
-                                        )}
-
-                                        {resolvedParams.missing.length === 0 && (
-                                            <p className="text-xs text-green-600 flex items-center gap-1 pt-1 border-t">
-                                                <Check className="h-3 w-3" /> All params resolved automatically
-                                            </p>
-                                        )}
-                                    </div>
-                                )}
-                            </div>
+                        {((mode === "single" && contactId) || (mode === "bulk" && eventId)) && (
+                            <CertificateParamsPanel
+                                resolvedParams={resolvedParams}
+                                isResolving={isResolvingParams}
+                                paramOverrides={paramOverrides}
+                                onChangeOverride={(field, val) =>
+                                    setParamOverrides((prev) => ({ ...prev, [field]: val }))
+                                }
+                            />
                         )}
                     </div>
 

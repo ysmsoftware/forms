@@ -43,7 +43,14 @@ export function useIssueCertificate(eventId?: string) {
 export function useIssueCertificateBulk(eventId?: string) {
     const qc = useQueryClient()
     return useMutation({
-        mutationFn: (submissionIds: string[]) => issueCertificateBulk(submissionIds),
+        mutationFn: (
+            param: string[] | { submissionIds: string[]; paramOverrides?: Record<string, string> }
+        ) => {
+            if (Array.isArray(param)) {
+                return issueCertificateBulk(param)
+            }
+            return issueCertificateBulk(param.submissionIds, param.paramOverrides)
+        },
         onSuccess: () => {
             if (eventId) {
                 qc.invalidateQueries({ queryKey: queryKeys.certificates.byEvent(eventId) })

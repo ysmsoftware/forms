@@ -1,4 +1,4 @@
-import { ForbiddenError, NotFoundError } from '../errors/http-errors';
+import { BadRequestError, ForbiddenError, NotFoundError } from '../errors/http-errors';
 import { certificateQueue } from '../queues/certificate.queue';
 import { ISubmissionRepository } from '../repositories/submission.repo';
 import { ICertificateRepository } from './../repositories/certificate.repo';
@@ -66,12 +66,16 @@ export class CertificateService {
             return existing;
         }
 
-        if (!existing) {
-            const event = await this.eventService.findbyId(submission.eventId, organizationId);
-            if (!event) {
-                throw new NotFoundError("Event not found");
-            }
+        const event = await this.eventService.findbyId(submission.eventId, organizationId);
+        if (!event) {
+            throw new NotFoundError("Event not found");
+        }
 
+        const { resolved } = this.buildEventTemplateParams(event, submission.contact?.name);
+        const mergedParams = this.mergeNonEmptyParams(resolved, paramOverrides);
+        this.assertTemplateParamsComplete(event.templateType, mergedParams, submission.contact?.name);
+
+        if (!existing) {
             const certificate = await this.certificateRepo.create({
                 organizationId: submission.organizationId ?? undefined,
                 submissionId,
@@ -83,14 +87,17 @@ export class CertificateService {
 
             await certificateQueue.add(
                 "generate-certificate",
-                { certificateId: certificate.id, paramOverrides },
+                { certificateId: certificate.id, paramOverrides: mergedParams },
                 { jobId: certificate.id },
             );
             return certificate;
         }
 
-        // Existing but not GENERATED (FAILED/QUEUED) — re-queue
-        await this.ensureJobExists(existing.id, paramOverrides);
+        // Existing but not GENERATED (FAILED/QUEUED) — reset to QUEUED if failed and re-queue with updated params
+        if (existing.status === 'FAILED') {
+            await this.certificateRepo.updateStatus(existing.id, 'QUEUED');
+        }
+        await this.ensureJobExists(existing.id, mergedParams);
         return existing;
     }
 
@@ -108,7 +115,7 @@ export class CertificateService {
 
         const state = await job.getState();
 
-        if (state === 'failed') {
+        if (state === 'failed' || state === 'completed') {
             await job.remove();
             await certificateQueue.add(
                 "generate-certificate",
@@ -207,9 +214,111 @@ export class CertificateService {
         return data;
     }
 
+    private formatEventDate(event: { date?: Date | null; createdAt?: Date | null }): string {
+        const rawDate = event.date ?? event.createdAt ?? new Date();
+        return new Date(rawDate).toLocaleDateString("en-US", {
+            year: "numeric",
+            month: "long",
+            day: "numeric",
+        });
+    }
+
+    private buildEventTemplateParams(
+        event: { title?: string | null; description?: string | null; date?: Date | null; createdAt?: Date | null; templateType: CertificateTemplateType },
+        contactName?: string | null
+    ): {
+        resolved: Record<string, string>;
+        missing: string[];
+        templateType: CertificateTemplateType;
+    } {
+        const templateType = event.templateType;
+        const requiredFields = this.TEMPLATE_REQUIRED_FIELDS[templateType] ?? [];
+        const optionalFields = this.TEMPLATE_OPTIONAL_FIELDS[templateType] ?? [];
+
+        const baseValues: Record<string, string> = {
+            date: this.formatEventDate(event),
+            eventTitle: event.title?.trim() ?? "",
+            workshopTitle: event.title?.trim() ?? "",
+            description: event.description?.trim() ?? "",
+        };
+        if (contactName !== undefined) {
+            baseValues.name = contactName?.trim() ?? "";
+        }
+
+        const resolved: Record<string, string> = {};
+        const missing: string[] = [];
+
+        if (contactName !== undefined) {
+            resolved.name = baseValues.name ?? "";
+            if (!resolved.name) missing.push("name");
+        }
+
+        resolved.date = baseValues.date ?? "";
+        if (!resolved.date) missing.push("date");
+
+        for (const field of requiredFields) {
+            const val = baseValues[field] ?? "";
+            resolved[field] = val;
+            if (!val.trim() && !missing.includes(field)) {
+                missing.push(field);
+            }
+        }
+
+        for (const field of optionalFields) {
+            if (resolved[field] === undefined) {
+                resolved[field] = baseValues[field] ?? "";
+            }
+        }
+
+        return { resolved, missing, templateType };
+    }
+
+    private mergeNonEmptyParams(
+        base: Record<string, string>,
+        overrides?: Record<string, string>
+    ): Record<string, string> {
+        const merged: Record<string, string> = { ...base };
+        if (!overrides) return merged;
+        for (const [k, v] of Object.entries(overrides)) {
+            if (typeof v === "string" && v.trim() !== "") {
+                merged[k] = v.trim();
+            } else if (v !== undefined && v !== null && String(v).trim() !== "") {
+                merged[k] = String(v).trim();
+            }
+        }
+        return merged;
+    }
+
+    private assertTemplateParamsComplete(
+        templateType: CertificateTemplateType,
+        params: Record<string, string>,
+        fallbackContactName?: string | null
+    ): void {
+        const requiredFields = this.TEMPLATE_REQUIRED_FIELDS[templateType] ?? [];
+        const missing: string[] = [];
+
+        const nameVal = params.name?.trim() || fallbackContactName?.trim() || "";
+        if (!nameVal) missing.push("name");
+
+        if (!params.date?.trim()) missing.push("date");
+
+        for (const field of requiredFields) {
+            if (!params[field]?.trim()) {
+                missing.push(field);
+            }
+        }
+
+        if (missing.length > 0) {
+            throw new BadRequestError(
+                `Missing required certificate parameter(s) for ${templateType}: ${missing.join(", ")}`
+            );
+        }
+    }
+
     async resolveCertificateParams(organizationId: string, submissionId: string): Promise<{
         resolved: Record<string, string>;
         missing: string[];
+        templateType: CertificateTemplateType;
     }> {
         const submission = await this.submissionRepo.findSubmissionById(submissionId);
         if (!submission) {
@@ -225,31 +334,20 @@ export class CertificateService {
             throw new NotFoundError("Event not found");
         }
 
-        const resolved: Record<string, string> = {};
-        const missing: string[] = [];
+        return this.buildEventTemplateParams(event, submission.contact?.name ?? "");
+    }
 
-        // name
-        const name = submission.contact?.name ?? "";
-        resolved.name = name;
-        if (!name.trim()) missing.push("name");
+    async resolveParamsForEvent(organizationId: string, eventId: string): Promise<{
+        resolved: Record<string, string>;
+        missing: string[];
+        templateType: CertificateTemplateType;
+    }> {
+        const event = await this.eventService.findbyId(eventId, organizationId);
+        if (!event) {
+            throw new NotFoundError("Event not found");
+        }
 
-        // eventTitle
-        const eventTitle = event.title ?? "";
-        resolved.eventTitle = eventTitle;
-        if (!eventTitle.trim()) missing.push("eventTitle");
-
-        // date
-        const date = event.createdAt
-            ? new Date(event.createdAt).toLocaleDateString("en-US", {
-                year: "numeric",
-                month: "long",
-                day: "numeric",
-            })
-            : "";
-        resolved.date = date;
-        if (!date.trim()) missing.push("date");
-
-        return { resolved, missing };
+        return this.buildEventTemplateParams(event, undefined);
     }
 
     private readonly TEMPLATE_REQUIRED_FIELDS: Record<string, string[]> = {
@@ -264,7 +362,7 @@ export class CertificateService {
         ACHIEVEMENT: ["description", "signatoryName"],
         APPOINTMENT: ["companyName", "salary"],
         COMPLETION: [],
-        INTERNSHIP: ["signatoryName", "signatoryTitle"],
+        INTERNSHIP: ["companyName", "signatoryName", "signatoryTitle"],
         WORKSHOP: [],
     };
 
@@ -314,6 +412,18 @@ export class CertificateService {
         const contact = await this.contactRepo.findById(organizationId, contactId);
         if (!contact) throw new NotFoundError("Contact not found");
 
+        const today = new Date().toLocaleDateString("en-US", {
+            year: "numeric", month: "long", day: "numeric",
+        });
+        const mergedParams = this.mergeNonEmptyParams(
+            {
+                name: contact.name?.trim() ?? "",
+                date: today,
+            },
+            paramOverrides
+        );
+        this.assertTemplateParamsComplete(templateType, mergedParams, contact.name);
+
         const certificate = await this.certificateRepo.createDirect({
             organizationId,
             contactId,
@@ -325,7 +435,7 @@ export class CertificateService {
         // Worker will use paramOverrides since there's no event to resolve from
         await certificateQueue.add(
             "generate-certificate",
-            { certificateId: certificate.id, paramOverrides },
+            { certificateId: certificate.id, paramOverrides: mergedParams },
             { jobId: certificate.id }
         );
 

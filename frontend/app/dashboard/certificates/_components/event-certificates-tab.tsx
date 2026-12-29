@@ -17,6 +17,7 @@ import {
 } from "lucide-react"
 import { IssueCertificateDialog } from "@/components/issue-certificate-dialog"
 import { SendCertificateDialog } from "@/components/send-certificate-dialog"
+import { CertificateParamsPanel } from "@/components/certificate-params-panel"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
@@ -27,7 +28,12 @@ import { toast } from "sonner"
 import { useEvents } from "@/lib/query/hooks/useEvents"
 import { useSubmissionsByEvent } from "@/lib/query/hooks/useSubmissions"
 import { useCertificatesByEvent, useIssueCertificate, useIssueCertificateBulk } from "@/lib/query/hooks/useCertificate"
-import type { CertificateStatus } from "@/lib/api/certificate"
+import { resolveCertificateParams, type CertificateStatus } from "@/lib/api/certificate"
+import {
+  hasMissingRequiredCertificateParams,
+  mergeCertificateOverrides,
+  type ResolvedCertificateParamsData,
+} from "@/lib/certificate-fields"
 import { format } from "date-fns"
 import { getSubmissionsByEvent } from "@/lib/api/submissions"
 
@@ -62,6 +68,17 @@ export function EventCertificatesTab() {
   const [issueAllModalOpen, setIssueAllModalOpen] = useState(false)
   const [fetchingUnissued, setFetchingUnissued] = useState(false)
   const [unissuedSubmissionIds, setUnissuedSubmissionIds] = useState<string[]>([])
+  const [issueAllParams, setIssueAllParams] = useState<ResolvedCertificateParamsData | null>(null)
+  const [issueAllOverrides, setIssueAllOverrides] = useState<Record<string, string>>({})
+
+  // Per-row missing-params prompt modal
+  const [singleModalTarget, setSingleModalTarget] = useState<{
+    submissionId: string
+    contactName: string
+    contactEmail: string
+    params: ResolvedCertificateParamsData
+  } | null>(null)
+  const [singleOverrides, setSingleOverrides] = useState<Record<string, string>>({})
 
   const itemsPerPage = 20
 
@@ -149,25 +166,70 @@ export function EventCertificatesTab() {
     [eligibleSubmissions]
   )
 
-  function handleIssueOne(submissionId: string) {
-    setIssuingId(submissionId)
-    issueSingle.mutate(submissionId, {
-      onSuccess: () => {
-        toast.success("Certificate queued for generation.")
+  async function handleIssueOne(submission: { id: string; contactName: string; contactEmail: string }) {
+    setIssuingId(submission.id)
+    try {
+      const resolvedData = await resolveCertificateParams({ submissionId: submission.id })
+
+      if (resolvedData.missing.length > 0) {
+        setSingleOverrides({})
+        setSingleModalTarget({
+          submissionId: submission.id,
+          contactName: submission.contactName,
+          contactEmail: submission.contactEmail,
+          params: resolvedData,
+        })
         setIssuingId(null)
-      },
-      onError: (err: Error) => {
-        toast.error(err.message || "Failed to issue certificate.")
-        setIssuingId(null)
-      },
-    })
+        return
+      }
+
+      issueSingle.mutate(
+        { submissionId: submission.id, paramOverrides: mergeCertificateOverrides(resolvedData.resolved, {}) },
+        {
+          onSuccess: () => {
+            toast.success("Certificate queued for generation.")
+            setIssuingId(null)
+          },
+          onError: (err: Error) => {
+            toast.error(err.message || "Failed to issue certificate.")
+            setIssuingId(null)
+          },
+        }
+      )
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to validate certificate parameters.")
+      setIssuingId(null)
+    }
+  }
+
+  function confirmSingleModalIssue() {
+    if (!singleModalTarget) return
+    const paramOverrides = mergeCertificateOverrides(singleModalTarget.params.resolved, singleOverrides)
+    setIssuingId(singleModalTarget.submissionId)
+    issueSingle.mutate(
+      { submissionId: singleModalTarget.submissionId, paramOverrides },
+      {
+        onSuccess: () => {
+          toast.success("Certificate queued for generation.")
+          setSingleModalTarget(null)
+          setSingleOverrides({})
+          setIssuingId(null)
+        },
+        onError: (err: Error) => {
+          toast.error(err.message || "Failed to issue certificate.")
+          setIssuingId(null)
+        },
+      }
+    )
   }
 
   async function handleIssueAll() {
     setIssueAllModalOpen(true)
     setFetchingUnissued(true)
+    setIssueAllParams(null)
+    setIssueAllOverrides({})
     try {
-      const totalPages = Math.ceil(totalSubmissions / itemsPerPage)
+      const totalPages = Math.max(1, Math.ceil(totalSubmissions / itemsPerPage))
       const pagePromises = Array.from({ length: totalPages }, (_, i) => i + 1).map(page =>
         getSubmissionsByEvent(selectedEventId, {
           limit: itemsPerPage,
@@ -175,12 +237,16 @@ export function EventCertificatesTab() {
           status: "SUBMITTED"
         })
       )
-      const results = await Promise.all(pagePromises)
+      const [results, eventParams] = await Promise.all([
+        Promise.all(pagePromises),
+        resolveCertificateParams({ eventId: selectedEventId }),
+      ])
       const allSubs = results.flatMap(result => result.items)
       const unissuedIds = allSubs
         .filter((s) => !certBySubmissionId.has(s.id) || certBySubmissionId.get(s.id)?.status === "FAILED")
         .map((s) => s.id)
       setUnissuedSubmissionIds(unissuedIds)
+      setIssueAllParams(eventParams)
       setFetchingUnissued(false)
     } catch (error) {
       toast.error("Failed to fetch unissued submissions.")
@@ -191,15 +257,27 @@ export function EventCertificatesTab() {
 
   function confirmIssueAll() {
     if (unissuedSubmissionIds.length === 0) return
-    issueBulk.mutate(unissuedSubmissionIds, {
-      onSuccess: (result) => {
-        toast(`${result.summary.queued} certificate(s) queued, ${result.summary.failed} failed.`)
-        setIssueAllModalOpen(false)
-        setUnissuedSubmissionIds([])
-        refetchCerts()
-      },
-      onError: (err: Error) => toast.error(err.message || "Bulk issue failed."),
-    })
+    const paramOverrides = mergeCertificateOverrides(issueAllParams?.resolved, issueAllOverrides)
+    issueBulk.mutate(
+      { submissionIds: unissuedSubmissionIds, paramOverrides },
+      {
+        onSuccess: (result) => {
+          if (result.summary.failed > 0) {
+            const firstErr = result.results.find((r) => !r.success)?.error
+            toast.error(
+              `${result.summary.queued} queued, ${result.summary.failed} failed${firstErr ? `: ${firstErr}` : "."}`
+            )
+          } else {
+            toast.success(`${result.summary.queued} certificate(s) queued.`)
+          }
+          setIssueAllModalOpen(false)
+          setUnissuedSubmissionIds([])
+          setIssueAllOverrides({})
+          refetchCerts()
+        },
+        onError: (err: Error) => toast.error(err.message || "Bulk issue failed."),
+      }
+    )
   }
 
   return (
@@ -408,7 +486,13 @@ export function EventCertificatesTab() {
                                   size="sm"
                                   variant={cert?.status === "FAILED" ? "destructive" : "default"}
                                   disabled={issuingId !== null || issueSingle.isPending}
-                                  onClick={() => handleIssueOne(submission.id)}
+                                  onClick={() =>
+                                    handleIssueOne({
+                                      id: submission.id,
+                                      contactName,
+                                      contactEmail,
+                                    })
+                                  }
                                 >
                                   {issuingId === submission.id ? (
                                     <Loader2 className="h-4 w-4 mr-1 animate-spin" />
@@ -470,8 +554,77 @@ export function EventCertificatesTab() {
         </>
       )}
 
+      <Dialog
+        open={!!singleModalTarget}
+        onOpenChange={(open) => {
+          if (!open) {
+            setSingleModalTarget(null)
+            setSingleOverrides({})
+          }
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Complete Certificate Details</DialogTitle>
+            <DialogDescription>
+              Fill the required template fields for {singleModalTarget?.contactName || "this participant"} before issuing.
+            </DialogDescription>
+          </DialogHeader>
+
+          {singleModalTarget && (
+            <div className="space-y-4 py-2 max-h-[60vh] overflow-y-auto">
+              <div className="rounded-md border bg-muted/20 px-3 py-2 text-xs">
+                <p className="font-semibold text-foreground">{singleModalTarget.contactName}</p>
+                <p className="text-muted-foreground">{singleModalTarget.contactEmail}</p>
+              </div>
+              <CertificateParamsPanel
+                resolvedParams={singleModalTarget.params}
+                isResolving={false}
+                paramOverrides={singleOverrides}
+                onChangeOverride={(field, val) =>
+                  setSingleOverrides((prev) => ({ ...prev, [field]: val }))
+                }
+              />
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setSingleModalTarget(null)
+                setSingleOverrides({})
+              }}
+              disabled={issueSingle.isPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={confirmSingleModalIssue}
+              disabled={
+                !singleModalTarget ||
+                hasMissingRequiredCertificateParams(singleModalTarget.params, singleOverrides) ||
+                issueSingle.isPending
+              }
+            >
+              {issueSingle.isPending ? (
+                <>
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  Issuing...
+                </>
+              ) : (
+                <>
+                  <Send className="h-4 w-4 mr-2" />
+                  Issue Certificate
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={issueAllModalOpen} onOpenChange={setIssueAllModalOpen}>
-        <DialogContent>
+        <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Issue All Certificates</DialogTitle>
             <DialogDescription>
@@ -484,10 +637,20 @@ export function EventCertificatesTab() {
               Fetching unissued submissions...
             </div>
           ) : (
-            <div className="py-4">
+            <div className="py-2 space-y-4 max-h-[60vh] overflow-y-auto">
               <p className="text-sm text-muted-foreground">
-                Ready to issue {unissuedSubmissionIds.length} certificates.
+                Ready to issue {unissuedSubmissionIds.length} certificate{unissuedSubmissionIds.length !== 1 ? "s" : ""}.
               </p>
+              {issueAllParams && (
+                <CertificateParamsPanel
+                  resolvedParams={issueAllParams}
+                  isResolving={false}
+                  paramOverrides={issueAllOverrides}
+                  onChangeOverride={(field, val) =>
+                    setIssueAllOverrides((prev) => ({ ...prev, [field]: val }))
+                  }
+                />
+              )}
             </div>
           )}
           <DialogFooter>
@@ -496,7 +659,12 @@ export function EventCertificatesTab() {
             </Button>
             <Button
               onClick={confirmIssueAll}
-              disabled={fetchingUnissued || unissuedSubmissionIds.length === 0 || issueBulk.isPending}
+              disabled={
+                fetchingUnissued ||
+                unissuedSubmissionIds.length === 0 ||
+                hasMissingRequiredCertificateParams(issueAllParams, issueAllOverrides) ||
+                issueBulk.isPending
+              }
             >
               {issueBulk.isPending ? (
                 <>
