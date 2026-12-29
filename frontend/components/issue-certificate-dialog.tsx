@@ -216,7 +216,7 @@ export function IssueCertificateDialog({
                 return
             }
 
-            issueSingle.mutate({ submissionId, paramOverrides: mergedOverrides }, {
+            issueSingle.mutate({ submissionId, paramOverrides: mergedOverrides, regenerate: true }, {
                 onSuccess: () => {
                     const c = selectedContact ?? singleContacts.find(c => c.id === contactId)
                     toast.success(`Certificate queued for ${c?.name || "contact"}.`)
@@ -237,7 +237,7 @@ export function IssueCertificateDialog({
                 const cId = contactsWithSubmissions[i]
                 const submissionId = effectiveSubmissionMap[cId]
                 try {
-                    await issueSingle.mutateAsync({ submissionId, paramOverrides: mergedOverrides })
+                    await issueSingle.mutateAsync({ submissionId, paramOverrides: mergedOverrides, regenerate: true })
                     results.push({ contactId: cId, success: true })
                 } catch (err: any) {
                     results.push({ contactId: cId, success: false, error: err.message })

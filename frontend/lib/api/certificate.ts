@@ -125,23 +125,30 @@ export async function getAllCertificates(
 
 export async function issueCertificate(
     submissionId: string,
-    paramOverrides?: Record<string, string>
+    paramOverrides?: Record<string, string>,
+    regenerate?: boolean
 ): Promise<IssueCertificateResult> {
     return apiClient<IssueCertificateResult>(`/certificates/generate`, {
         method: "POST",
-        body: JSON.stringify({ submissionId, paramOverrides }),
+        body: JSON.stringify({
+            submissionId,
+            paramOverrides,
+            ...(regenerate && { regenerate: true }),
+        }),
     })
 }
 
 export async function issueCertificateBulk(
     submissionIds: string[],
-    paramOverrides?: Record<string, string>
+    paramOverrides?: Record<string, string>,
+    regenerate?: boolean
 ): Promise<BulkIssueCertificateResult> {
     return apiClient<BulkIssueCertificateResult>(`/certificates/generate`, {
         method: "POST",
         body: JSON.stringify({
             submissionIds,
             ...(paramOverrides && Object.keys(paramOverrides).length > 0 && { paramOverrides }),
+            ...(regenerate && { regenerate: true }),
         }),
     })
 }

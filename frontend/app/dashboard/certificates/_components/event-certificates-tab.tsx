@@ -67,6 +67,7 @@ export function EventCertificatesTab() {
   const [autoRefreshEnabled, setAutoRefreshEnabled] = useState(false)
   const [issueAllModalOpen, setIssueAllModalOpen] = useState(false)
   const [fetchingUnissued, setFetchingUnissued] = useState(false)
+  const [regenerateAll, setRegenerateAll] = useState(false)
   const [unissuedSubmissionIds, setUnissuedSubmissionIds] = useState<string[]>([])
   const [issueAllParams, setIssueAllParams] = useState<ResolvedCertificateParamsData | null>(null)
   const [issueAllOverrides, setIssueAllOverrides] = useState<Record<string, string>>({})
@@ -77,6 +78,7 @@ export function EventCertificatesTab() {
     contactName: string
     contactEmail: string
     params: ResolvedCertificateParamsData
+    regenerate: boolean
   } | null>(null)
   const [singleOverrides, setSingleOverrides] = useState<Record<string, string>>({})
 
@@ -166,7 +168,10 @@ export function EventCertificatesTab() {
     [eligibleSubmissions]
   )
 
-  async function handleIssueOne(submission: { id: string; contactName: string; contactEmail: string }) {
+  async function handleIssueOne(
+    submission: { id: string; contactName: string; contactEmail: string },
+    regenerate = false
+  ) {
     setIssuingId(submission.id)
     try {
       const resolvedData = await resolveCertificateParams({ submissionId: submission.id })
@@ -178,13 +183,18 @@ export function EventCertificatesTab() {
           contactName: submission.contactName,
           contactEmail: submission.contactEmail,
           params: resolvedData,
+          regenerate,
         })
         setIssuingId(null)
         return
       }
 
       issueSingle.mutate(
-        { submissionId: submission.id, paramOverrides: mergeCertificateOverrides(resolvedData.resolved, {}) },
+        {
+          submissionId: submission.id,
+          paramOverrides: mergeCertificateOverrides(resolvedData.resolved, {}),
+          regenerate,
+        },
         {
           onSuccess: () => {
             toast.success("Certificate queued for generation.")
@@ -207,7 +217,11 @@ export function EventCertificatesTab() {
     const paramOverrides = mergeCertificateOverrides(singleModalTarget.params.resolved, singleOverrides)
     setIssuingId(singleModalTarget.submissionId)
     issueSingle.mutate(
-      { submissionId: singleModalTarget.submissionId, paramOverrides },
+      {
+        submissionId: singleModalTarget.submissionId,
+        paramOverrides,
+        regenerate: singleModalTarget.regenerate,
+      },
       {
         onSuccess: () => {
           toast.success("Certificate queued for generation.")
@@ -225,6 +239,7 @@ export function EventCertificatesTab() {
 
   async function handleIssueAll() {
     setIssueAllModalOpen(true)
+    setRegenerateAll(false)
     setFetchingUnissued(true)
     setIssueAllParams(null)
     setIssueAllOverrides({})
@@ -255,11 +270,45 @@ export function EventCertificatesTab() {
     }
   }
 
+  async function handleRegenerateAll() {
+    setIssueAllModalOpen(true)
+    setRegenerateAll(true)
+    setFetchingUnissued(true)
+    setIssueAllParams(null)
+    setIssueAllOverrides({})
+    try {
+      const totalPages = Math.max(1, Math.ceil(totalSubmissions / itemsPerPage))
+      const pagePromises = Array.from({ length: totalPages }, (_, i) => i + 1).map(page =>
+        getSubmissionsByEvent(selectedEventId, {
+          limit: itemsPerPage,
+          offset: (page - 1) * itemsPerPage,
+          status: "SUBMITTED"
+        })
+      )
+      const [results, eventParams] = await Promise.all([
+        Promise.all(pagePromises),
+        resolveCertificateParams({ eventId: selectedEventId }),
+      ])
+      setUnissuedSubmissionIds(
+        results
+          .flatMap(result => result.items)
+          .filter((submission) => certBySubmissionId.get(submission.id)?.status === "GENERATED")
+          .map((submission) => submission.id)
+      )
+      setIssueAllParams(eventParams)
+      setFetchingUnissued(false)
+    } catch (error) {
+      toast.error("Failed to fetch submissions for regeneration.")
+      setFetchingUnissued(false)
+      setIssueAllModalOpen(false)
+    }
+  }
+
   function confirmIssueAll() {
     if (unissuedSubmissionIds.length === 0) return
     const paramOverrides = mergeCertificateOverrides(issueAllParams?.resolved, issueAllOverrides)
     issueBulk.mutate(
-      { submissionIds: unissuedSubmissionIds, paramOverrides },
+      { submissionIds: unissuedSubmissionIds, paramOverrides, regenerate: regenerateAll },
       {
         onSuccess: (result) => {
           if (result.summary.failed > 0) {
@@ -348,6 +397,17 @@ export function EventCertificatesTab() {
                     <Send className="h-4 w-4 mr-2" />
                   )}
                   Issue All ({unissuedCount})
+                </Button>
+              )}
+              {issuedCount > 0 && (
+                <Button
+                  onClick={handleRegenerateAll}
+                  disabled={issueBulk.isPending}
+                  size="sm"
+                  variant="outline"
+                >
+                  <RefreshCw className="h-4 w-4 mr-2" />
+                  Regenerate All ({issuedCount})
                 </Button>
               )}
             </div>
@@ -480,6 +540,22 @@ export function EventCertificatesTab() {
                                   }
                                   onSuccess={() => toast.success("Certificate notification queued.")}
                                 />
+                              )}
+                              {cert?.status === "GENERATED" && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={issuingId !== null || issueSingle.isPending}
+                                  onClick={() =>
+                                    handleIssueOne(
+                                      { id: submission.id, contactName, contactEmail },
+                                      true
+                                    )
+                                  }
+                                >
+                                  <RefreshCw className="h-4 w-4 mr-1" />
+                                  Regenerate
+                                </Button>
                               )}
                               {(!cert || cert.status === "FAILED") && (
                                 <Button
@@ -626,9 +702,11 @@ export function EventCertificatesTab() {
       <Dialog open={issueAllModalOpen} onOpenChange={setIssueAllModalOpen}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>Issue All Certificates</DialogTitle>
+            <DialogTitle>{regenerateAll ? "Regenerate All Certificates" : "Issue All Certificates"}</DialogTitle>
             <DialogDescription>
-              This will queue certificates for all {unissuedCount} unissued submissions in {selectedEvent?.title}.
+              {regenerateAll
+                ? `This will regenerate certificates for all ${unissuedSubmissionIds.length} submitted participants in ${selectedEvent?.title}.`
+                : `This will queue certificates for all ${unissuedCount} unissued submissions in ${selectedEvent?.title}.`}
             </DialogDescription>
           </DialogHeader>
           {fetchingUnissued ? (
@@ -639,7 +717,7 @@ export function EventCertificatesTab() {
           ) : (
             <div className="py-2 space-y-4 max-h-[60vh] overflow-y-auto">
               <p className="text-sm text-muted-foreground">
-                Ready to issue {unissuedSubmissionIds.length} certificate{unissuedSubmissionIds.length !== 1 ? "s" : ""}.
+                Ready to {regenerateAll ? "regenerate" : "issue"} {unissuedSubmissionIds.length} certificate{unissuedSubmissionIds.length !== 1 ? "s" : ""}.
               </p>
               {issueAllParams && (
                 <CertificateParamsPanel
@@ -673,8 +751,8 @@ export function EventCertificatesTab() {
                 </>
               ) : (
                 <>
-                  <Send className="h-4 w-4 mr-2" />
-                  Issue All ({unissuedSubmissionIds.length})
+                  {regenerateAll ? <RefreshCw className="h-4 w-4 mr-2" /> : <Send className="h-4 w-4 mr-2" />}
+                  {regenerateAll ? "Regenerate All" : "Issue All"} ({unissuedSubmissionIds.length})
                 </>
               )}
             </Button>

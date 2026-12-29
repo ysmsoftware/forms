@@ -8,7 +8,7 @@ export class CertificateController {
     issue = async (req: Request, res: Response, next: NextFunction) => {
         try {
             const { organizationId } = req.user!;
-            const { submissionId, submissionIds, paramOverrides } = req.body;
+            const { submissionId, submissionIds, paramOverrides, regenerate } = req.body;
 
             if (!submissionId && (!submissionIds || !Array.isArray(submissionIds) || submissionIds.length === 0)) {
                 throw new BadRequestError("submissionId or submissionIds[] is required to issue certificate(s)");
@@ -19,7 +19,12 @@ export class CertificateController {
                 : [...new Set<string>(submissionIds)];
 
             const isBulk = !submissionId;
-            const results = await this.certificateService.issueCertificates(organizationId, ids, paramOverrides);
+            const results = await this.certificateService.issueCertificates(
+                organizationId,
+                ids,
+                paramOverrides,
+                Boolean(regenerate)
+            );
 
             const summary = {
                 total: results.length,

@@ -24,7 +24,8 @@ export class CertificateService {
     async issueCertificates(
         organizationId: string,
         submissionIds: string[],
-        paramOverrides?: Record<string, string>
+        paramOverrides?: Record<string, string>,
+        regenerate: boolean = false
     ): Promise<IssueResult[]> {
 
         const results: IssueResult[] = [];
@@ -38,7 +39,7 @@ export class CertificateService {
             const batchResults = await Promise.all(
                 batch.map(submissionId => limit(async () => {
                     try {
-                        const data = await this.issueCertificate(organizationId, submissionId, paramOverrides);
+                        const data = await this.issueCertificate(organizationId, submissionId, paramOverrides, regenerate);
                         return { submissionId, success: true as const, data };
                     } catch (error) {
                         return { submissionId, success: false as const, error: error as Error };
@@ -52,7 +53,12 @@ export class CertificateService {
         return results;
     }
 
-    private async issueCertificate(organizationId: string, submissionId: string, paramOverrides?: Record<string, string>) {
+    private async issueCertificate(
+        organizationId: string,
+        submissionId: string,
+        paramOverrides?: Record<string, string>,
+        regenerate: boolean = false
+    ) {
         const submission = await this.submissionRepo.findSubmissionById(submissionId);
         if (!submission) {
             throw new NotFoundError("Submission not found");
@@ -62,7 +68,7 @@ export class CertificateService {
         }
 
         const existing = await this.certificateRepo.findBySubmissionId(submissionId);
-        if (existing && existing.status === 'GENERATED') {
+        if (existing && existing.status === 'GENERATED' && !regenerate) {
             return existing;
         }
 
@@ -93,15 +99,22 @@ export class CertificateService {
             return certificate;
         }
 
-        // Existing but not GENERATED (FAILED/QUEUED) — reset to QUEUED if failed and re-queue with updated params
-        if (existing.status === 'FAILED') {
-            await this.certificateRepo.updateStatus(existing.id, 'QUEUED');
-        }
-        await this.ensureJobExists(existing.id, mergedParams);
-        return existing;
+        // Existing FAILED / stale / regenerate — reset to QUEUED and enqueue fresh generation
+        const updated = await this.certificateRepo.updateStatus(
+            existing.id,
+            'QUEUED',
+            regenerate ? null : undefined,
+            event.templateType
+        );
+        await this.ensureJobExists(existing.id, mergedParams, regenerate);
+        return updated;
     }
 
-    private async ensureJobExists(certificateId: string, paramOverrides?: Record<string, string>) {
+    private async ensureJobExists(
+        certificateId: string,
+        paramOverrides?: Record<string, string>,
+        regenerate: boolean = false
+    ) {
         const job = await certificateQueue.getJob(certificateId);
 
         if (!job) {
@@ -115,7 +128,7 @@ export class CertificateService {
 
         const state = await job.getState();
 
-        if (state === 'failed' || state === 'completed') {
+        if (state === 'failed' || state === 'completed' || (regenerate && state !== 'active')) {
             await job.remove();
             await certificateQueue.add(
                 "generate-certificate",

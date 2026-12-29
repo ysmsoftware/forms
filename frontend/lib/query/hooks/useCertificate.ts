@@ -22,16 +22,16 @@ import {
 export function useIssueCertificate(eventId?: string) {
     const qc = useQueryClient()
     return useMutation({
-        mutationFn: (param: string | { submissionId: string; paramOverrides?: Record<string, string> }) => {
+        mutationFn: (
+            param: string | { submissionId: string; paramOverrides?: Record<string, string>; regenerate?: boolean }
+        ) => {
             if (typeof param === "string") {
                 return issueCertificate(param)
             }
-            return issueCertificate(param.submissionId, param.paramOverrides)
+            return issueCertificate(param.submissionId, param.paramOverrides, param.regenerate)
         },
         onSuccess: () => {
-            if (eventId) {
-                qc.invalidateQueries({ queryKey: queryKeys.certificates.byEvent(eventId) })
-            }
+            qc.invalidateQueries({ queryKey: queryKeys.certificates.all })
         },
     })
 }
@@ -44,17 +44,15 @@ export function useIssueCertificateBulk(eventId?: string) {
     const qc = useQueryClient()
     return useMutation({
         mutationFn: (
-            param: string[] | { submissionIds: string[]; paramOverrides?: Record<string, string> }
+            param: string[] | { submissionIds: string[]; paramOverrides?: Record<string, string>; regenerate?: boolean }
         ) => {
             if (Array.isArray(param)) {
                 return issueCertificateBulk(param)
             }
-            return issueCertificateBulk(param.submissionIds, param.paramOverrides)
+            return issueCertificateBulk(param.submissionIds, param.paramOverrides, param.regenerate)
         },
         onSuccess: () => {
-            if (eventId) {
-                qc.invalidateQueries({ queryKey: queryKeys.certificates.byEvent(eventId) })
-            }
+            qc.invalidateQueries({ queryKey: queryKeys.certificates.all })
         },
     })
 }

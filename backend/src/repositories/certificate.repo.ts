@@ -69,7 +69,8 @@ export interface ICertificateRepository {
     updateStatus(
         id: string,
         status: CertificateStatus,
-        fileAssetId?: string
+        fileAssetId?: string | null,
+        templateType?: CertificateTemplateType
     ): Promise<Certificate>;
 }
 
@@ -206,12 +207,18 @@ export class CertificateRepository implements ICertificateRepository {
         });
     }   
 
-    async updateStatus(id: string, status: CertificateStatus, fileAssetId?: string): Promise<Certificate> {
+    async updateStatus(
+        id: string,
+        status: CertificateStatus,
+        fileAssetId?: string | null,
+        templateType?: CertificateTemplateType
+    ): Promise<Certificate> {
         return await prisma.certificate.update({
             where: { id },
            data: {
             status,
-            ...(fileAssetId && { fileAssetId }),
+            ...(fileAssetId !== undefined && { fileAssetId }),
+            ...(templateType && { templateType }),
             ...(status === "GENERATED" && { issuedAt: new Date() })
            }
         })
