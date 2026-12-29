@@ -66,11 +66,12 @@ export class MessageController {
             const eventId = req.query.eventId as string;
             const email = req.query.email as string;
             const phone = req.query.phone as string;
+            const search = req.query.search as string;
             const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 15;
             const offset = req.query.offset ? parseInt(req.query.offset as string, 10) : 0;
 
             const result = await this.messageService.getMessages(
-                organizationId, contactId, eventId, email, phone, limit, offset
+                organizationId, contactId, eventId, email, phone, limit, offset, search
             );
 
             res.json({

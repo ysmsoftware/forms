@@ -1,10 +1,11 @@
 "use client"
 
-import React, { useState, useMemo, useEffect, type ReactNode } from "react"
+import React, { useState, useMemo, useEffect } from "react"
 import { useIssueCertificate } from "@/lib/query/hooks/useCertificate"
 import { resolveCertificateParams } from "@/lib/api/certificate"
 import { useEvents } from "@/lib/query/hooks/useEvents"
-import { useContacts } from "@/lib/query/hooks/useContacts"
+import { useSubmissionsByEvent } from "@/lib/query/hooks/useSubmissions"
+import { matchesContactQuery } from "@/lib/search"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -12,17 +13,10 @@ import { Input } from "@/components/ui/input"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription } from "@/components/ui/dialog"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from "@/components/ui/select"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Progress } from "@/components/ui/progress"
 import { toast } from "sonner"
-import { Award, RefreshCw, Check, ChevronsUpDown, Search } from "lucide-react"
+import { Award, RefreshCw, Check, ChevronsUpDown, Loader2 } from "lucide-react"
 
 export interface IssueCertificateDialogProps {
     /** Pre-select an event in the Event combobox and lock it */
@@ -36,7 +30,7 @@ export interface IssueCertificateDialogProps {
     /** Map contactId → submissionId (critical for issuing) */
     submissionIdByContactId?: Record<string, string>
     /** List of contacts eligible to receive a certificate (those who submitted) */
-    eligibleContacts?: { id: string; name: string; email?: string }[]
+    eligibleContacts?: { id: string; name: string; email?: string; phone?: string }[]
     /** Custom trigger element. Defaults to an "Issue Certificate" button */
     trigger?: React.ReactNode
     /** Called after a successful issue (single or bulk completion) */
@@ -57,10 +51,16 @@ export function IssueCertificateDialog({
     const [open, setOpen] = useState(false)
     const [mode, setMode] = useState<"single" | "bulk">(defaultMode ?? "single")
     const [contactId, setContactId] = useState("")
+    const [selectedContact, setSelectedContact] = useState<{ id: string; name: string; email?: string; phone?: string } | null>(null)
+    const [contactSearchOpen, setContactSearchOpen] = useState(false)
+    const [contactSearchVal, setContactSearchVal] = useState("")
+    const [contactSearch, setContactSearch] = useState("")
     const [selectedContacts, setSelectedContacts] = useState<string[]>(preSelectedContactIds ?? [])
+    const [cachedSubmissionMap, setCachedSubmissionMap] = useState<Record<string, string>>(submissionIdByContactId ?? {})
     const [eventId, setEventId] = useState(defaultEventId || "")
     const [selectedEventLabel, setSelectedEventLabel] = useState(defaultEventLabel || "")
     const [eventSearchOpen, setEventSearchOpen] = useState(false)
+    const [bulkSearchVal, setBulkSearchVal] = useState("")
     const [bulkSearch, setBulkSearch] = useState("")
     const [bulkProgress, setBulkProgress] = useState<{ issued: number; total: number } | null>(null)
 
@@ -68,17 +68,92 @@ export function IssueCertificateDialog({
     const [resolvedParams, setResolvedParams] = useState<{ resolved: Record<string, string>; missing: string[] } | null>(null)
     const [isResolvingParams, setIsResolvingParams] = useState(false)
 
+    // Debounce single & bulk contact searches
+    useEffect(() => {
+        const timer = setTimeout(() => setContactSearch(contactSearchVal), 300)
+        return () => clearTimeout(timer)
+    }, [contactSearchVal])
+
+    useEffect(() => {
+        const timer = setTimeout(() => setBulkSearch(bulkSearchVal), 300)
+        return () => clearTimeout(timer)
+    }, [bulkSearchVal])
+
     // ── Data hooks ──────────────────────────────────────────────────────────
     const { data: events = [], isLoading: isLoadingEvents } = useEvents()
 
+    const activeSearch = mode === "single" ? contactSearch : bulkSearch
+    const {
+        data: eventSubmissionsData,
+        isLoading: isLoadingSubmissions,
+        isFetching: isFetchingSubmissions,
+    } = useSubmissionsByEvent(open ? eventId : "", {
+        limit: 50,
+        offset: 0,
+        status: "SUBMITTED",
+        search: activeSearch || undefined,
+    })
+
+    const isSearchingSingle =
+        !!eventId && (isLoadingSubmissions || isFetchingSubmissions || contactSearchVal !== contactSearch)
+    const isSearchingBulk =
+        !!eventId && (isLoadingSubmissions || isFetchingSubmissions || bulkSearchVal !== bulkSearch)
+
+    const queriedContacts = useMemo(() => {
+        const items = eventSubmissionsData?.items ?? []
+        const seen = new Set<string>()
+        const list: { id: string; name: string; email?: string; phone?: string }[] = []
+        for (const s of items) {
+            if (!s.contact?.id || seen.has(s.contact.id)) continue
+            seen.add(s.contact.id)
+            list.push({
+                id: s.contact.id,
+                name: s.contact.name || "Unnamed",
+                ...(s.contact.email && { email: s.contact.email }),
+                ...(s.contact.phone && { phone: s.contact.phone }),
+            })
+        }
+        return list
+    }, [eventSubmissionsData])
+
+    const queriedSubmissionMap = useMemo(() => {
+        const map: Record<string, string> = {}
+        for (const s of eventSubmissionsData?.items ?? []) {
+            if (s.contact?.id && !map[s.contact.id]) {
+                map[s.contact.id] = s.id
+            }
+        }
+        return map
+    }, [eventSubmissionsData])
+
+    useEffect(() => {
+        setCachedSubmissionMap((prev) => ({
+            ...prev,
+            ...(submissionIdByContactId ?? {}),
+            ...queriedSubmissionMap,
+        }))
+    }, [submissionIdByContactId, queriedSubmissionMap])
+
+    const effectiveSubmissionMap = useMemo(
+        () => ({
+            ...cachedSubmissionMap,
+            ...(submissionIdByContactId ?? {}),
+            ...queriedSubmissionMap,
+        }),
+        [cachedSubmissionMap, submissionIdByContactId, queriedSubmissionMap]
+    )
+
+    const singleContacts = useMemo(() => {
+        if (queriedContacts.length > 0 || eventSubmissionsData) return queriedContacts
+        if (!contactSearch) return eligibleContacts
+        return eligibleContacts.filter((c) => matchesContactQuery(c, contactSearch))
+    }, [queriedContacts, eventSubmissionsData, eligibleContacts, contactSearch])
+
     const bulkFilteredContacts = useMemo(() => {
+        if (queriedContacts.length > 0 || eventSubmissionsData) return queriedContacts
         if (!bulkSearch) return eligibleContacts
-        const s = bulkSearch.toLowerCase()
-        return eligibleContacts.filter((c: any) =>
-            (c.name && c.name.toLowerCase().includes(s)) ||
-            (c.email && c.email.toLowerCase().includes(s))
-        )
-    }, [eligibleContacts, bulkSearch])
+        return eligibleContacts.filter((c) => matchesContactQuery(c, bulkSearch))
+    }, [queriedContacts, eventSubmissionsData, eligibleContacts, bulkSearch])
 
     const issueSingle = useIssueCertificate(eventId)
 
@@ -98,22 +173,22 @@ export function IssueCertificateDialog({
     }, [open, preSelectedContactIds])
 
     useEffect(() => {
-        if (mode !== "single" || !contactId || !submissionIdByContactId?.[contactId]) {
+        const submissionId = effectiveSubmissionMap[contactId]
+        if (mode !== "single" || !contactId || !submissionId) {
             setResolvedParams(null)
             return
         }
-        const submissionId = submissionIdByContactId[contactId]
         setIsResolvingParams(true)
         resolveCertificateParams(submissionId)
             .then(setResolvedParams)
             .catch(() => setResolvedParams(null))
             .finally(() => setIsResolvingParams(false))
-    }, [contactId, mode, submissionIdByContactId])
+    }, [contactId, mode, effectiveSubmissionMap])
 
     // ── Core logic ──────────────────────────────────────────────────────────
     async function handleIssue() {
         if (mode === "single") {
-            const submissionId = submissionIdByContactId?.[contactId]
+            const submissionId = effectiveSubmissionMap[contactId]
             if (!submissionId) {
                 toast.error("No submission found for this contact.")
                 return
@@ -126,7 +201,7 @@ export function IssueCertificateDialog({
 
             issueSingle.mutate({ submissionId, paramOverrides: fullOverrides }, {
                 onSuccess: () => {
-                    const c = eligibleContacts.find(c => c.id === contactId)
+                    const c = selectedContact ?? singleContacts.find(c => c.id === contactId)
                     toast.success(`Certificate queued for ${c?.name || "contact"}.`)
                     setOpen(false)
                     onSuccess?.()
@@ -137,13 +212,13 @@ export function IssueCertificateDialog({
             })
         } else {
             // Bulk: loop sequentially
-            const contactsWithSubmissions = selectedContacts.filter(cId => !!submissionIdByContactId?.[cId])
+            const contactsWithSubmissions = selectedContacts.filter(cId => !!effectiveSubmissionMap[cId])
             const results: { contactId: string; success: boolean; error?: string }[] = []
             setBulkProgress({ issued: 0, total: contactsWithSubmissions.length })
 
             for (let i = 0; i < contactsWithSubmissions.length; i++) {
                 const cId = contactsWithSubmissions[i]
-                const submissionId = submissionIdByContactId![cId]
+                const submissionId = effectiveSubmissionMap[cId]
                 try {
                     await issueSingle.mutateAsync(submissionId)
                     results.push({ contactId: cId, success: true })
@@ -175,8 +250,8 @@ export function IssueCertificateDialog({
         : false
 
     const issueDisabled =
-        (mode === "single" && (!contactId || !submissionIdByContactId?.[contactId])) ||
-        (mode === "bulk" && selectedContacts.filter(cId => !!submissionIdByContactId?.[cId]).length === 0) ||
+        (mode === "single" && (!contactId || !effectiveSubmissionMap[contactId])) ||
+        (mode === "bulk" && selectedContacts.filter(cId => !!effectiveSubmissionMap[cId]).length === 0) ||
         issueSingle.isPending ||
         bulkProgress !== null ||
         hasUnfilledMissing
@@ -189,8 +264,16 @@ export function IssueCertificateDialog({
                     setEventId("")
                     setSelectedEventLabel("")
                 }
+                setContactId("")
+                setSelectedContact(null)
+                setContactSearchOpen(false)
+                setContactSearchVal("")
+                setContactSearch("")
                 setSelectedContacts(preSelectedContactIds ?? [])
+                setBulkSearchVal("")
                 setBulkSearch("")
+                setParamOverrides({})
+                setResolvedParams(null)
                 if (!defaultMode) setMode("single")
                 setBulkProgress(null)
                 issueSingle.reset()
@@ -243,9 +326,14 @@ export function IssueCertificateDialog({
                                                         <div className="p-4 text-sm text-center text-muted-foreground">Loading events...</div>
                                                     ) : (
                                                         events.map((ev) => (
-                                                            <CommandItem key={ev.id} onSelect={() => {
+                                                            <CommandItem key={ev.id} value={ev.title} onSelect={() => {
                                                                 setEventId(ev.id)
                                                                 setSelectedEventLabel(ev.title)
+                                                                setContactId("")
+                                                                setSelectedContact(null)
+                                                                setSelectedContacts([])
+                                                                setParamOverrides({})
+                                                                setResolvedParams(null)
                                                                 setEventSearchOpen(false)
                                                             }}>
                                                                 <Check className={cn("mr-2 h-4 w-4", eventId === ev.id ? "opacity-100" : "opacity-0")} />
@@ -330,29 +418,74 @@ export function IssueCertificateDialog({
                                 <h3 className="font-semibold text-sm mb-3">Recipient</h3>
                                 <div className="space-y-2 flex flex-col">
                                     <label className="text-sm font-medium">Contact</label>
-                                    <Select value={contactId} onValueChange={setContactId}>
-                                        <SelectTrigger className="w-full">
-                                            <SelectValue placeholder="Select a contact" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            {eligibleContacts.length === 0 ? (
-                                                <div className="p-2 text-sm text-center text-muted-foreground">No eligible submissions</div>
-                                            ) : (
-                                                eligibleContacts.map((c) => (
-                                                    <SelectItem key={c.id} value={c.id}>
-                                                        <div className="flex flex-col text-left">
-                                                            <span className="font-medium">{c.name || "Unnamed"}</span>
-                                                            <span className="text-xs text-muted-foreground">{c.email}</span>
+                                    <Popover open={contactSearchOpen} onOpenChange={setContactSearchOpen}>
+                                        <PopoverTrigger asChild>
+                                            <Button
+                                                variant="outline"
+                                                role="combobox"
+                                                disabled={!eventId}
+                                                className="w-full justify-between overflow-hidden"
+                                            >
+                                                <span className="truncate">
+                                                    {!eventId
+                                                        ? "Select an event first..."
+                                                        : contactId && selectedContact
+                                                            ? (selectedContact.name || selectedContact.email || selectedContact.phone || "Unknown")
+                                                            : "Search contact..."}
+                                                </span>
+                                                <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                                            </Button>
+                                        </PopoverTrigger>
+                                        <PopoverContent className="w-[320px] p-0" align="start">
+                                            <Command shouldFilter={false}>
+                                                <CommandInput
+                                                    placeholder="Search by name, email, or phone..."
+                                                    value={contactSearchVal}
+                                                    onValueChange={setContactSearchVal}
+                                                />
+                                                <CommandList>
+                                                    {isSearchingSingle ? (
+                                                        <div className="flex items-center justify-center gap-2 p-4 text-sm text-muted-foreground">
+                                                            <Loader2 className="h-4 w-4 animate-spin" />
+                                                            <span>Searching contacts...</span>
                                                         </div>
-                                                    </SelectItem>
-                                                ))
-                                            )}
-                                        </SelectContent>
-                                    </Select>
+                                                    ) : singleContacts.length === 0 ? (
+                                                        <div className="py-6 text-center text-sm text-muted-foreground">
+                                                            No eligible submissions found.
+                                                        </div>
+                                                    ) : (
+                                                        <CommandGroup>
+                                                            {singleContacts.map((c) => (
+                                                                <CommandItem
+                                                                    key={c.id}
+                                                                    value={c.id}
+                                                                    onSelect={() => {
+                                                                        setContactId(c.id)
+                                                                        setSelectedContact(c)
+                                                                        setContactSearchOpen(false)
+                                                                        setContactSearchVal("")
+                                                                        setContactSearch("")
+                                                                    }}
+                                                                >
+                                                                    <Check className={cn("mr-2 h-4 w-4 shrink-0", contactId === c.id ? "opacity-100" : "opacity-0")} />
+                                                                    <div className="flex flex-col overflow-hidden">
+                                                                        <span className="font-medium truncate">{c.name || "Unnamed"}</span>
+                                                                        <span className="text-xs text-muted-foreground truncate">
+                                                                            {[c.email, c.phone].filter(Boolean).join(" • ") || "No email or phone"}
+                                                                        </span>
+                                                                    </div>
+                                                                </CommandItem>
+                                                            ))}
+                                                        </CommandGroup>
+                                                    )}
+                                                </CommandList>
+                                            </Command>
+                                        </PopoverContent>
+                                    </Popover>
                                 </div>
                                 {/* Single Contact Preview Card */}
                                 {contactId && (() => {
-                                    const c = eligibleContacts.find(x => x.id === contactId)
+                                    const c = (selectedContact?.id === contactId ? selectedContact : null) ?? singleContacts.find(x => x.id === contactId)
                                     if (!c) return null
                                     return (
                                         <div className="flex items-center gap-4 mt-4 p-4 border rounded-lg bg-muted/20">
@@ -362,7 +495,7 @@ export function IssueCertificateDialog({
                                             <div className="flex flex-col overflow-hidden">
                                                 <span className="font-bold truncate">{c.name || "Unnamed"}</span>
                                                 <span className="text-xs text-muted-foreground truncate">
-                                                    {c.email || "—"}
+                                                    {[c.email, c.phone].filter(Boolean).join(" • ") || "—"}
                                                 </span>
                                             </div>
                                             <Badge variant="secondary" className="ml-auto text-[10px] shrink-0">Eligible</Badge>
@@ -372,23 +505,28 @@ export function IssueCertificateDialog({
                             </>
                         ) : (
                             <div className="flex flex-col h-full">
-                                <h3 className="font-semibold text-sm mb-3">Recipients ({selectedContacts.filter(cId => !!submissionIdByContactId?.[cId]).length} eligible selected)</h3>
-                                <Input placeholder="Filter contacts..." value={bulkSearch} onChange={(e) => setBulkSearch(e.target.value)} />
+                                <h3 className="font-semibold text-sm mb-3">Recipients ({selectedContacts.filter(cId => !!effectiveSubmissionMap[cId]).length} eligible selected)</h3>
+                                <Input placeholder="Search by name, email, or phone..." value={bulkSearchVal} onChange={(e) => setBulkSearchVal(e.target.value)} />
                                 <div className="flex items-center justify-between mt-2">
                                     <Button variant="ghost" size="sm" className="h-8 text-xs px-2" onClick={() => {
                                         const eligibleIds = bulkFilteredContacts
-                                            .filter((c: any) => !!submissionIdByContactId?.[c.id])
+                                            .filter((c: any) => !!effectiveSubmissionMap[c.id])
                                             .map((c: any) => c.id)
                                         setSelectedContacts(eligibleIds)
                                     }}>Select All Eligible</Button>
                                     <Button variant="ghost" size="sm" className="h-8 text-xs px-2" onClick={() => setSelectedContacts([])}>Deselect All</Button>
                                 </div>
                                 <div className="max-h-64 overflow-y-auto border rounded-md mt-2 flex-1">
-                                    {bulkFilteredContacts.length === 0 && (
+                                    {isSearchingBulk ? (
+                                        <div className="flex items-center justify-center gap-2 p-4 text-sm text-muted-foreground">
+                                            <Loader2 className="h-4 w-4 animate-spin" />
+                                            <span>Searching contacts...</span>
+                                        </div>
+                                    ) : bulkFilteredContacts.length === 0 ? (
                                         <div className="p-4 text-center text-sm text-muted-foreground">No eligible contacts found...</div>
-                                    )}
-                                    {bulkFilteredContacts.map((c: any) => {
-                                        const hasSubmission = !!submissionIdByContactId?.[c.id]
+                                    ) : null}
+                                    {!isSearchingBulk && bulkFilteredContacts.map((c: any) => {
+                                        const hasSubmission = !!effectiveSubmissionMap[c.id]
                                         return (
                                             <div
                                                 key={c.id}
@@ -416,7 +554,9 @@ export function IssueCertificateDialog({
                                                 />
                                                 <div className="flex flex-col flex-1 overflow-hidden">
                                                     <span className="font-bold text-sm truncate">{c.name || "Unnamed"}</span>
-                                                    <span className="text-xs text-muted-foreground truncate">{c.email}</span>
+                                                    <span className="text-xs text-muted-foreground truncate">
+                                                        {[c.email, c.phone].filter(Boolean).join(" • ")}
+                                                    </span>
                                                 </div>
                                                 {!hasSubmission && (
                                                     <span className="text-[10px] text-muted-foreground shrink-0">No submission</span>
@@ -442,12 +582,12 @@ export function IssueCertificateDialog({
                             <div className="text-sm text-muted-foreground">
                                 {mode === "single" ? (
                                     contactId
-                                        ? submissionIdByContactId?.[contactId]
+                                        ? effectiveSubmissionMap[contactId]
                                             ? "Ready to issue"
                                             : "No submission for this contact"
                                         : "No contact selected"
                                 ) : (
-                                    `Issuing to ${selectedContacts.filter(cId => !!submissionIdByContactId?.[cId]).length} contact(s)`
+                                    `Issuing to ${selectedContacts.filter(cId => !!effectiveSubmissionMap[cId]).length} contact(s)`
                                 )}
                             </div>
                         )}

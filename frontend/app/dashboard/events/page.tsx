@@ -35,6 +35,7 @@ import { toast } from "sonner"
 import { useEvents, useDeleteEvent, useDuplicateEvent } from "@/lib/query/hooks/useEvents"
 import { useEventAnalyticsMap } from "@/lib/query/hooks/useEventAnalyticsMap"
 import { getStatusColor, copyFormUrl } from "@/lib/event-utils"
+import { matchesTextQuery } from "@/lib/search"
 import { useMe } from "@/lib/query/hooks/useUser"
 import { useMembers } from "@/lib/query/hooks/useMembers"
 
@@ -61,7 +62,7 @@ export default function EventsPage() {
     const canCreate = myRole === "OWNER" || myRole === "ADMIN"
 
     const filteredEvents = events.filter((e) => {
-        const matchesSearch = e.title.toLowerCase().includes(searchTerm.toLowerCase())
+        const matchesSearch = matchesTextQuery(e.title, searchTerm)
         const matchesStatus = statusFilter === "all" || e.status.toLowerCase() === statusFilter.toLowerCase()
         const matchesDate = (() => {
             if (!dateRange?.from) return true

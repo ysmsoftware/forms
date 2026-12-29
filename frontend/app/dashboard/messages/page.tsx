@@ -26,6 +26,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { toast } from "sonner"
 import { Send, Mail, Phone, MessageSquare, RefreshCw, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, ChevronsUpDown } from "lucide-react"
 import { SendMessageDialog } from "@/components/send-message-dialog"
+import { matchesContactQuery } from "@/lib/search"
 import { formatDistanceToNow } from "date-fns"
 import dynamic from "next/dynamic"
 
@@ -79,11 +80,7 @@ export default function MessagesPage() {
         return data
             .filter(m => typeFilter === "ALL" || m.type === typeFilter)
             .filter(m => statusFilter === "ALL" || m.status === statusFilter)
-            .filter(m => {
-                if (!searchTerm) return true
-                const s = searchTerm.toLowerCase()
-                return (m.contact?.name?.toLowerCase().includes(s) || m.contact?.email?.toLowerCase().includes(s)) ?? false
-            })
+            .filter(m => matchesContactQuery(m.contact, searchTerm))
             .sort((a, b) => {
                 let av: any, bv: any
                 if (sortKey === "sentAt") { av = a.sentAt ?? a.createdAt; bv = b.sentAt ?? b.createdAt }
@@ -203,7 +200,7 @@ export default function MessagesPage() {
                 <div className="flex flex-col sm:flex-row gap-3">
                     <div className="relative flex-1">
                         <Input
-                            placeholder="Search by name or email..."
+                            placeholder="Search by name, email, or phone..."
                             value={searchTerm}
                             onChange={(e) => setSearchTerm(e.target.value)}
                             className="w-full"

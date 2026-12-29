@@ -65,6 +65,7 @@ export class CertificateController {
                 status,
                 templateType,
                 contactName,
+                search,
                 dateFrom,
                 dateTo,
                 page,
@@ -76,6 +77,7 @@ export class CertificateController {
             if (status) filters.status = status;
             if (templateType) filters.templateType = templateType;
             if (contactName) filters.contactName = contactName;
+            if (search) filters.search = search;
             if (dateFrom) filters.dateFrom = new Date(dateFrom as string);
             if (dateTo) filters.dateTo = new Date(dateTo as string);
             if (page) filters.page = Number(page);

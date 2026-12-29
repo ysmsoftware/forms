@@ -212,6 +212,7 @@ export class MessageService {
         phone?: string,
         limit?: number,
         offset?: number,
+        search?: string,
     ) {
         const options: { limit?: number; offset?: number } = {};
         if (limit !== undefined) options.limit = limit;
@@ -223,6 +224,7 @@ export class MessageService {
             ...(eventId && { eventId }),
             ...(email && { email }),
             ...(phone && { phone }),
+            ...(search && { search }),
             options,
         });
     }

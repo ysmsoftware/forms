@@ -14,6 +14,7 @@ import { toast } from "sonner"
 import { useEvents } from "@/lib/query/hooks/useEvents"
 import { useEventAnalyticsMap } from "@/lib/query/hooks/useEventAnalyticsMap"
 import { getStatusColor, copyFormUrl } from "@/lib/event-utils"
+import { matchesTextQuery } from "@/lib/search"
 import { useMe } from "@/lib/query/hooks/useUser"
 import { useMembers } from "@/lib/query/hooks/useMembers"
 
@@ -36,7 +37,7 @@ export default function Dashboard() {
     ]
 
     const filteredEvents = events.filter((event) =>
-        event.title.toLowerCase().includes(searchTerm.toLowerCase())
+        matchesTextQuery(event.title, searchTerm)
     )
 
 

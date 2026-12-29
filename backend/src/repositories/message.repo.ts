@@ -1,5 +1,6 @@
-import { MessageLog, MessageStatus, MessageType } from "@prisma/client";
+import { MessageLog, MessageStatus, MessageType, Prisma } from "@prisma/client";
 import { prisma } from "../config/db";
+import { buildContactSearchWhere } from "../lib/contactSearch";
 
 export type MessageLogWithRelations = MessageLog & {
     contact: {
@@ -42,6 +43,7 @@ export interface IMessageRepository {
         eventId?: string,
         email?: string,
         phone?: string,
+        search?: string,
         options?: { limit?: number, offset?: number }
     }
     ): Promise<MessageLogWithRelations[]>
@@ -127,24 +129,26 @@ export class MessageRepository implements IMessageRepository {
         eventId?: string,
         email?: string,
         phone?: string,
+        search?: string,
         options?: { limit?: number; offset?: number; }
     }): Promise<MessageLogWithRelations[]> {
-
-
-        const filters = [
-            ...(params.contactId ? [{ contactId: params.contactId }] : []),
-            ...(params.eventId ? [{ eventId: params.eventId }] : []),
-            ...(params.email ? [{ contact: { email: params.email } }] : []),
-            ...(params.phone ? [{ contact: { phone: params.phone } }] : []),
-        ]
+        const contactSearchWhere = buildContactSearchWhere(params.search);
+        const contactAndFilters: Prisma.ContactWhereInput[] = [
+            ...(params.email ? [{ email: params.email }] : []),
+            ...(params.phone ? [{ phone: params.phone }] : []),
+            ...(contactSearchWhere ? [contactSearchWhere] : []),
+        ];
 
         return prisma.messageLog.findMany({
             where: {
                 organizationId: params.organizationId,
                 ...(params.contactId && { contactId: params.contactId }),
                 ...(params.eventId && { eventId: params.eventId }),
-                ...(params.email && { contact: { email: params.email } }),
-                ...(params.phone && { contact: { phone: params.phone } }),
+                ...(contactAndFilters.length > 0 && {
+                    contact: contactAndFilters.length === 1
+                        ? contactAndFilters[0]
+                        : { AND: contactAndFilters },
+                }),
                 isDeleted: false
             },
             include: {

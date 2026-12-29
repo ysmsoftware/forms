@@ -390,7 +390,7 @@ export default function EventDetailPage() {
                 currentPage={submissionPage}
                 pageSize={PAGE_SIZE}
                 onPageChange={setSubmissionPage}
-                isLoading={isFetchingSubmissions}
+                isLoading={isFetchingSubmissions || search !== debouncedSearch}
                 search={search}
                 onSearchChange={setSearch}
                 statusFilter={statusFilter}

@@ -125,6 +125,7 @@ export class CertificateService {
         status?: CertificateStatus;
         templateType?: CertificateTemplateType;
         contactName?: string;
+        search?: string;
         dateFrom?: Date;
         dateTo?: Date;
         page?: number;

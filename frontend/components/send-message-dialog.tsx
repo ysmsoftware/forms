@@ -16,7 +16,7 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Checkbox } from "@/components/ui/checkbox"
 import { Progress } from "@/components/ui/progress"
 import { toast } from "sonner"
-import { Send, RefreshCw, Check, ChevronsUpDown } from "lucide-react"
+import { Send, RefreshCw, Check, ChevronsUpDown, Loader2 } from "lucide-react"
 
 export interface SendMessageDialogProps {
     /** Pre-select an event in the Event combobox and lock it */
@@ -157,7 +157,19 @@ export function SendMessageDialog({
     const sendMessage = useSendMessage()
     const { data: eventsData = [], isLoading: isLoadingEvents } = useEvents()
     const activeSearch = mode === "single" ? contactSearch : bulkSearch
-    const { data: contactsData, isLoading: isLoadingContacts, fetchNextPage, hasNextPage } = useContacts(activeSearch)
+    const {
+        data: contactsData,
+        isLoading: isLoadingContacts,
+        isFetching: isFetchingContacts,
+        fetchNextPage,
+        hasNextPage,
+        isFetchingNextPage,
+    } = useContacts(activeSearch || undefined)
+
+    const isSearchingSingle =
+        isLoadingContacts || isFetchingContacts || contactSearchVal !== contactSearch
+    const isSearchingBulk =
+        isLoadingContacts || isFetchingContacts || bulkSearchVal !== bulkSearch
 
     const allContacts = useMemo(() => {
         if (!contactsData) return []
@@ -527,7 +539,7 @@ export function SendMessageDialog({
                                                         <div className="p-4 text-sm text-center text-muted-foreground">Loading events...</div>
                                                     ) : (
                                                         eventsData.map((ev) => (
-                                                            <CommandItem key={ev.id} onSelect={() => {
+                                                            <CommandItem key={ev.id} value={ev.title} onSelect={() => {
                                                                 setEventId(ev.id)
                                                                 setSelectedEventLabel(ev.title)
                                                                 setEventSearchOpen(false)
@@ -572,7 +584,7 @@ export function SendMessageDialog({
                                                     <input
                                                         autoFocus
                                                         className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground px-1 py-0.5"
-                                                        placeholder="Search by name or email..."
+                                                        placeholder="Search by name, email, or phone..."
                                                         value={contactSearchVal}
                                                         onChange={e => setContactSearchVal(e.target.value)}
                                                     />
@@ -582,8 +594,11 @@ export function SendMessageDialog({
                                                     style={{ maxHeight: "240px" }}
                                                     onWheel={e => e.stopPropagation()}
                                                 >
-                                                    {isLoadingContacts ? (
-                                                        <div className="p-4 text-sm text-center text-muted-foreground">Loading...</div>
+                                                    {isSearchingSingle ? (
+                                                        <div className="flex items-center justify-center gap-2 p-4 text-sm text-muted-foreground">
+                                                            <Loader2 className="h-4 w-4 animate-spin" />
+                                                            <span>Searching contacts...</span>
+                                                        </div>
                                                     ) : allContacts.length === 0 ? (
                                                         <div className="p-4 text-sm text-center text-muted-foreground">No contacts found.</div>
                                                     ) : (
@@ -596,7 +611,7 @@ export function SendMessageDialog({
                                                                 )}
                                                                 onClick={() => {
                                                                     setContactId(c.id)
-                                                                    setSelectedContactLabel(c.name || c.email || "Unknown")
+                                                                    setSelectedContactLabel(c.name || c.email || c.phone || "Unknown")
                                                                     setSelectedContact({ id: c.id, name: c.name, email: c.email, phone: c.phone })
                                                                     setSelectedContactsMap(prev => ({
                                                                         ...prev,
@@ -604,20 +619,23 @@ export function SendMessageDialog({
                                                                     }))
                                                                     setContactSearchOpen(false)
                                                                     setContactSearchVal("")
+                                                                    setContactSearch("")
                                                                 }}
                                                             >
                                                                 <Check className={cn("h-4 w-4 shrink-0", contactId === c.id ? "opacity-100" : "opacity-0")} />
                                                                 <div className="flex flex-col overflow-hidden">
                                                                     <span className="font-medium text-sm truncate">{c.name || "Unnamed"}</span>
-                                                                    <span className="text-xs text-muted-foreground truncate">{c.email}</span>
+                                                                    <span className="text-xs text-muted-foreground truncate">
+                                                                        {[c.email, c.phone].filter(Boolean).join(" • ") || "No email or phone"}
+                                                                    </span>
                                                                 </div>
                                                             </div>
                                                         ))
                                                     )}
-                                                    {hasNextPage && (
+                                                    {hasNextPage && !isSearchingSingle && (
                                                         <div className="p-2 text-center border-t">
-                                                            <Button variant="ghost" size="sm" className="text-xs w-full" onClick={() => fetchNextPage()}>
-                                                                Load more
+                                                            <Button variant="ghost" size="sm" className="text-xs w-full" disabled={isFetchingNextPage} onClick={() => fetchNextPage()}>
+                                                                {isFetchingNextPage ? "Loading more..." : "Load more"}
                                                             </Button>
                                                         </div>
                                                     )}
@@ -635,18 +653,23 @@ export function SendMessageDialog({
                         ) : (
                             <div className="flex flex-col h-full">
                                 <h3 className="font-semibold text-sm mb-3">Recipients ({selectedContacts.length} selected)</h3>
-                                <Input placeholder="Filter contacts..." value={bulkSearchVal} onChange={(e) => setBulkSearchVal(e.target.value)} />
+                                <Input placeholder="Search by name, email, or phone..." value={bulkSearchVal} onChange={(e) => setBulkSearchVal(e.target.value)} />
                                 {renderSelectedContacts()}
                                 <div className="flex items-center justify-between mt-2">
                                     <Button variant="ghost" size="sm" className="h-8 text-xs px-2" onClick={() => setSelectedContacts(bulkFilteredContacts.map((c: any) => c.id))}>Select All</Button>
                                     <Button variant="ghost" size="sm" className="h-8 text-xs px-2" onClick={() => setSelectedContacts([])}>Deselect All</Button>
                                 </div>
                                 <div className="max-h-64 overflow-y-auto border rounded-md mt-2 flex-1">
-                                    {isLoadingContacts && <div className="p-4 text-center text-sm text-muted-foreground">Loading contacts...</div>}
-                                    {(!isLoadingContacts && bulkFilteredContacts.length === 0) && (
+                                    {isSearchingBulk && (
+                                        <div className="flex items-center justify-center gap-2 p-4 text-sm text-muted-foreground">
+                                            <Loader2 className="h-4 w-4 animate-spin" />
+                                            <span>Searching contacts...</span>
+                                        </div>
+                                    )}
+                                    {(!isSearchingBulk && bulkFilteredContacts.length === 0) && (
                                         <div className="p-4 text-center text-sm text-muted-foreground">No matching contacts...</div>
                                     )}
-                                    {bulkFilteredContacts.map((c: any) => (
+                                    {!isSearchingBulk && bulkFilteredContacts.map((c: any) => (
                                         <div key={c.id} className="flex items-center gap-3 px-3 py-2 hover:bg-accent cursor-pointer border-b last:border-0" onClick={() => {
                                             setSelectedContacts(prev => prev.includes(c.id) ? prev.filter(id => id !== c.id) : [...prev, c.id])
                                         }}>
@@ -656,22 +679,25 @@ export function SendMessageDialog({
                                             }} />
                                             <div className="flex flex-col flex-1 overflow-hidden">
                                                 <span className="font-bold text-sm truncate">{c.name || "Unnamed"}</span>
-                                                <span className="text-xs text-muted-foreground truncate">{c.email}</span>
+                                                <span className="text-xs text-muted-foreground truncate">
+                                                    {[c.email, c.phone].filter(Boolean).join(" • ")}
+                                                </span>
                                             </div>
                                         </div>
                                     ))}
-                                    {hasNextPage && (
+                                    {hasNextPage && !isSearchingBulk && (
                                         <div className="p-2 text-center border-t">
                                             <Button
                                                 variant="ghost"
                                                 size="sm"
                                                 className="text-xs w-full"
+                                                disabled={isFetchingNextPage}
                                                 onClick={(e) => {
                                                     e.stopPropagation()
                                                     fetchNextPage()
                                                 }}
                                             >
-                                                Load more
+                                                {isFetchingNextPage ? "Loading more..." : "Load more"}
                                             </Button>
                                         </div>
                                     )}

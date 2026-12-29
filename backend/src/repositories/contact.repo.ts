@@ -1,5 +1,6 @@
 import { Contact, ContactTag, ContactEvent, Tag, Event } from "@prisma/client";
 import { prisma } from "../config/db";
+import { buildContactSearchWhere } from "../lib/contactSearch";
 
 // Rich contact type returned by listContacts — includes tags and linked events
 export type ContactWithRelations = Contact & {
@@ -223,19 +224,14 @@ export class ContactRepository implements IContactRepository {
         take?: number; 
     }): Promise<ContactWithRelations[]> {
         
-        const  { search, lastId, take = 20 } = params;
+        const { search, lastId, take = 20 } = params;
+        const searchWhere = buildContactSearchWhere(search);
 
         return await prisma.contact.findMany({
             where: {
                 organizationId: params.organizationId,
                 isDeleted: false,
-                ...(search && {
-                    OR: [
-                        { name: { contains: search, mode: 'insensitive' }},
-                        { email: { contains: search, mode: 'insensitive' }},
-                        { phone: { contains: search, mode: 'insensitive' }},
-                    ],
-                }),
+                ...(searchWhere ?? {}),
             },
             include: {
                 tags: {
@@ -255,17 +251,13 @@ export class ContactRepository implements IContactRepository {
     }
 
     async countContacts(organizationId:string, search?: string): Promise<number> {
+        const searchWhere = buildContactSearchWhere(search);
+
         return prisma.contact.count({
             where: {
                 organizationId,
                 isDeleted: false,
-                ...(search && {
-                    OR: [
-                        { name: { contains: search, mode: 'insensitive' }},
-                        { email: { contains: search, mode: 'insensitive' }},
-                        { phone: { contains: search, mode: 'insensitive' }},
-                    ]
-                })
+                ...(searchWhere ?? {}),
             }
         })
     }
@@ -276,17 +268,13 @@ export class ContactRepository implements IContactRepository {
         eventId?: string | undefined;
     }): Promise<ContactForExport[]> {
         const { organizationId, search, eventId } = params;
+        const searchWhere = buildContactSearchWhere(search);
+
         return await prisma.contact.findMany({
             where: {
                 organizationId,
                 isDeleted: false,
-                ...(search && {
-                    OR: [
-                        { name: { contains: search, mode: 'insensitive' } },
-                        { email: { contains: search, mode: 'insensitive' } },
-                        { phone: { contains: search, mode: 'insensitive' } },
-                    ],
-                }),
+                ...(searchWhere ?? {}),
                 ...(eventId && {
                     contactEvents: {
                         some: { eventId }

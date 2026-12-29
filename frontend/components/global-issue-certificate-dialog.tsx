@@ -15,7 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { toast } from "sonner"
-import { Award, RefreshCw, Check, ChevronsUpDown } from "lucide-react"
+import { Award, RefreshCw, Check, ChevronsUpDown, Loader2 } from "lucide-react"
 
 const TEMPLATES: { value: CertificateTemplateType; label: string; description: string }[] = [
   { value: "ACHIEVEMENT",  label: "Certificate of Achievement",  description: "For outstanding achievements" },
@@ -66,11 +66,30 @@ export function GlobalIssueCertificateDialog({ trigger, onSuccess }: GlobalIssue
   const [open, setOpen] = useState(false)
   const [contactId, setContactId] = useState("")
   const [contactLabel, setContactLabel] = useState("")
+  const [selectedContact, setSelectedContact] = useState<{ id: string; name: string | null; email: string | null; phone: string | null } | null>(null)
   const [templateType, setTemplateType] = useState<CertificateTemplateType | "">("")
   const [paramOverrides, setParamOverrides] = useState<Record<string, string>>({})
   const [contactSearchOpen, setContactSearchOpen] = useState(false)
+  const [contactSearchVal, setContactSearchVal] = useState("")
+  const [contactSearch, setContactSearch] = useState("")
 
-  const { data: contactsData, isLoading: isLoadingContacts } = useContacts()
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setContactSearch(contactSearchVal)
+    }, 300)
+    return () => clearTimeout(timer)
+  }, [contactSearchVal])
+
+  const {
+    data: contactsData,
+    isLoading: isLoadingContacts,
+    isFetching: isFetchingContacts,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useContacts(contactSearch || undefined)
+
+  const isSearchingContacts = isLoadingContacts || isFetchingContacts || contactSearchVal !== contactSearch
 
   const allContacts = useMemo(() => {
     if (!contactsData) return []
@@ -115,6 +134,10 @@ export function GlobalIssueCertificateDialog({ trigger, onSuccess }: GlobalIssue
     setOpen(false)
     setContactId("")
     setContactLabel("")
+    setSelectedContact(null)
+    setContactSearchOpen(false)
+    setContactSearchVal("")
+    setContactSearch("")
     setTemplateType("")
     setParamOverrides({})
     issueDirect.reset()
@@ -256,33 +279,59 @@ export function GlobalIssueCertificateDialog({ trigger, onSuccess }: GlobalIssue
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent className="w-[300px] p-0" align="start">
-                  <Command>
-                    <CommandInput placeholder="Search by name or email..." />
+                  <Command shouldFilter={false}>
+                    <CommandInput
+                      placeholder="Search by name, email, or phone..."
+                      value={contactSearchVal}
+                      onValueChange={setContactSearchVal}
+                    />
                     <CommandList>
-                      <CommandEmpty>No contact found.</CommandEmpty>
-                      <CommandGroup>
-                        {isLoadingContacts ? (
-                          <div className="p-4 text-sm text-center text-muted-foreground">Loading contacts...</div>
-                        ) : (
-                          allContacts.map((c: any) => (
+                      {isSearchingContacts ? (
+                        <div className="flex items-center justify-center gap-2 p-4 text-sm text-muted-foreground">
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          <span>Searching contacts...</span>
+                        </div>
+                      ) : allContacts.length === 0 ? (
+                        <div className="py-6 text-center text-sm text-muted-foreground">No contact found.</div>
+                      ) : (
+                        <CommandGroup>
+                          {allContacts.map((c: any) => (
                             <CommandItem
                               key={c.id}
-                              value={`${c.name ?? ""} ${c.email ?? ""}`}
+                              value={c.id}
                               onSelect={() => {
                                 setContactId(c.id)
-                                setContactLabel(c.name || c.email || "Unknown")
+                                setContactLabel(c.name || c.email || c.phone || "Unknown")
+                                setSelectedContact({ id: c.id, name: c.name, email: c.email, phone: c.phone })
                                 setContactSearchOpen(false)
+                                setContactSearchVal("")
+                                setContactSearch("")
                               }}
                             >
-                              <Check className={cn("mr-2 h-4 w-4", contactId === c.id ? "opacity-100" : "opacity-0")} />
-                              <div className="flex flex-col">
-                                <span className="font-bold">{c.name || "Unnamed"}</span>
-                                <span className="text-xs text-muted-foreground">{c.email}</span>
+                              <Check className={cn("mr-2 h-4 w-4 shrink-0", contactId === c.id ? "opacity-100" : "opacity-0")} />
+                              <div className="flex flex-col overflow-hidden">
+                                <span className="font-bold truncate">{c.name || "Unnamed"}</span>
+                                <span className="text-xs text-muted-foreground truncate">
+                                  {[c.email, c.phone].filter(Boolean).join(" • ") || "No email or phone"}
+                                </span>
                               </div>
                             </CommandItem>
-                          ))
-                        )}
-                      </CommandGroup>
+                          ))}
+                        </CommandGroup>
+                      )}
+                      {hasNextPage && !isSearchingContacts && (
+                        <div className="p-2 text-center border-t">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-xs w-full"
+                            disabled={isFetchingNextPage}
+                            onClick={() => fetchNextPage()}
+                          >
+                            {isFetchingNextPage ? "Loading more..." : "Load more"}
+                          </Button>
+                        </div>
+                      )}
                     </CommandList>
                   </Command>
                 </PopoverContent>
@@ -291,7 +340,7 @@ export function GlobalIssueCertificateDialog({ trigger, onSuccess }: GlobalIssue
 
             {/* Contact card */}
             {contactId && (() => {
-              const c = allContacts.find((x: any) => x.id === contactId)
+              const c = (selectedContact?.id === contactId ? selectedContact : null) ?? allContacts.find((x: any) => x.id === contactId)
               if (!c) return null
               return (
                 <div className="flex items-center gap-4 p-4 border rounded-lg bg-muted/20">

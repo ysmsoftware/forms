@@ -13,7 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Search, MessageSquare, Phone, Tag as TagIcon, Mail, User, Download, X, Plus, ChevronRight } from "lucide-react"
+import { Search, MessageSquare, Phone, Tag as TagIcon, Mail, User, Download, X, Plus, ChevronRight, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { useEvents } from "@/lib/query/hooks/useEvents"
 import { useContacts, useTags, useAssignTag, useRemoveTag, useCreateTag } from "@/lib/query/hooks/useContacts"
@@ -185,7 +185,8 @@ export default function ContactFollowup() {
     // Queries
     const { data: events = [] } = useEvents()
     const { data: allTags = [] } = useTags()
-    const { data, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } = useContacts(debouncedSearch || undefined)
+    const { data, isLoading, isFetching, fetchNextPage, hasNextPage, isFetchingNextPage } = useContacts(debouncedSearch || undefined)
+    const isSearching = isLoading || isFetching || searchTerm !== debouncedSearch
 
     // Mutations
     const { mutate: assignTag } = useAssignTag()
@@ -254,7 +255,10 @@ export default function ContactFollowup() {
             <div className="flex flex-col md:flex-row gap-4">
                 <div className="relative flex-1">
                     <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-                    <Input placeholder="Search..." value={searchTerm} onChange={(e) => handleSearchChange(e.target.value)} className="pl-10" />
+                    <Input placeholder="Search by name, email, or phone..." value={searchTerm} onChange={(e) => handleSearchChange(e.target.value)} className="pl-10 pr-10" />
+                    {isSearching && (
+                        <Loader2 className="absolute right-3 top-3 h-4 w-4 animate-spin text-muted-foreground" />
+                    )}
                 </div>
                 <Select value={eventFilter} onValueChange={setEventFilter}>
                     <SelectTrigger className="w-full md:w-[200px]"><SelectValue placeholder="Filter by event" /></SelectTrigger>

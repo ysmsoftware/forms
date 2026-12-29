@@ -216,6 +216,7 @@ export class SubmissionController {
                 ...(req.query.toDate && { toDate: new Date(req.query.toDate as string) }),
                 ...(req.query.search && { search: req.query.search as string }),
                 ...(req.query.paymentStatus && { paymentStatus: req.query.paymentStatus as string }),
+                ...(req.query.sortBy && { sortBy: req.query.sortBy as string }),
                 sortOrder: ((req.query.sortOrder as string) === "asc" ? "asc" : "desc") as "asc" | "desc",
             };
 

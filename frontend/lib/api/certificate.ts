@@ -35,6 +35,7 @@ export interface CertificateFilters {
     status?: CertificateStatus
     templateType?: CertificateTemplateType
     contactName?: string
+    search?: string
     dateFrom?: string
     dateTo?: string
     page?: number
@@ -112,6 +113,7 @@ export async function getAllCertificates(
     if (filters.eventId)      params.set("eventId",      filters.eventId)
     if (filters.status)       params.set("status",        filters.status)
     if (filters.templateType) params.set("templateType",  filters.templateType)
+    if (filters.search)       params.set("search",        filters.search)
     if (filters.contactName)  params.set("contactName",   filters.contactName)
     if (filters.dateFrom)     params.set("dateFrom",      filters.dateFrom)
     if (filters.dateTo)       params.set("dateTo",        filters.dateTo)

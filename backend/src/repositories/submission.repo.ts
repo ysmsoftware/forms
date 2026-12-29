@@ -9,6 +9,7 @@ import {
 } from "@prisma/client";
 import { prisma } from "../config/db";
 import { ContactEventSource } from "@prisma/client";
+import { buildContactSearchWhere } from "../lib/contactSearch";
 
 export type SubmissionWithAnswers = FormSubmission & {
     answers: Array<SubmissionAnswer & {
@@ -343,6 +344,8 @@ export class SubmissionsRepository implements ISubmissionRepository {
             sortBy?: string;
         }
     ): Promise<{ items: SubmissionListItem[], totalCount: number }> {
+        const contactSearchWhere = buildContactSearchWhere(options?.search);
+
         const where: any = {
             eventId,
             isDeleted: false,
@@ -355,15 +358,9 @@ export class SubmissionsRepository implements ISubmissionRepository {
                     }
                 } : {}
             ),
-            // Search across contact name / email / phone
-            ...(options?.search && {
-                contact: {
-                    OR: [
-                        { name: { contains: options.search, mode: "insensitive" } },
-                        { email: { contains: options.search, mode: "insensitive" } },
-                        { phone: { contains: options.search, mode: "insensitive" } },
-                    ],
-                },
+            // Search across contact name / email / phone (supports multi-word & formatted phone)
+            ...(contactSearchWhere && {
+                contact: contactSearchWhere,
             }),
             // Filter by payment status
             ...(options?.paymentStatus && {

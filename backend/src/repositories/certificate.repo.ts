@@ -1,5 +1,6 @@
 import { Certificate, CertificateStatus, CertificateTemplateType, Prisma } from "@prisma/client";
 import { prisma } from "../config/db";
+import { buildContactSearchWhere } from "../lib/contactSearch";
 
 export type CertificateWithRelations = Certificate & {
     contact: {
@@ -50,6 +51,7 @@ export interface ICertificateRepository {
         status?: CertificateStatus;
         templateType?: CertificateTemplateType;
         contactName?: string;
+        search?: string;
         dateFrom?: Date;
         dateTo?: Date;
         page?: number;
@@ -118,6 +120,7 @@ export class CertificateRepository implements ICertificateRepository {
         status?: CertificateStatus;
         templateType?: CertificateTemplateType;
         contactName?: string;
+        search?: string;
         dateFrom?: Date;
         dateTo?: Date;
         page?: number;
@@ -126,6 +129,7 @@ export class CertificateRepository implements ICertificateRepository {
         const page  = filters.page  ?? 1;
         const limit = filters.limit ?? 25;
         const skip  = (page - 1) * limit;
+        const contactSearchWhere = buildContactSearchWhere(filters.search ?? filters.contactName);
 
         const where: Prisma.CertificateWhereInput = {
             organizationId: filters.organizationId,
@@ -133,9 +137,7 @@ export class CertificateRepository implements ICertificateRepository {
             ...(filters.eventId      && { eventId:      filters.eventId }),
             ...(filters.status       && { status:       filters.status }),
             ...(filters.templateType && { templateType: filters.templateType }),
-            ...(filters.contactName  && {
-                contact: { name: { contains: filters.contactName, mode: "insensitive" } },
-            }),
+            ...(contactSearchWhere   && { contact:      contactSearchWhere }),
             ...((filters.dateFrom || filters.dateTo) && {
                 issuedAt: {
                     ...(filters.dateFrom && { gte: filters.dateFrom }),

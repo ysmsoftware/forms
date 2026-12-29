@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useState, useMemo } from "react"
+import React, { useState, useMemo, useEffect } from "react"
 import {
   Award, Download, RefreshCw, MessageSquare, Search, X,
   Filter, ChevronLeft, ChevronRight, CheckCircle2, Clock,
@@ -96,6 +96,21 @@ export function AllCertificatesTab() {
 
   const { data, isLoading, isFetching, refetch } = useAllCertificates(filters)
 
+  // Debounced live search on contact name, email, or phone
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const trimmed = contactInput.trim()
+      setContactName((prev) => {
+        if (prev === trimmed) return prev
+        setPage(1)
+        return trimmed
+      })
+    }, 350)
+    return () => clearTimeout(timer)
+  }, [contactInput])
+
+  const isSearchingCertificates = isFetching || contactInput.trim() !== contactName
+
   const certificates = data?.items      ?? []
   const totalItems   = data?.total      ?? 0
   const totalPages   = data?.totalPages ?? 1
@@ -133,12 +148,15 @@ export function AllCertificatesTab() {
               <div className="relative flex-1">
                 <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
                 <Input
-                  className="pl-8 h-9"
-                  placeholder="Search by contact name..."
+                  className="pl-8 pr-8 h-9"
+                  placeholder="Search by name, email, or phone..."
                   value={contactInput}
                   onChange={(e) => setContactInput(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && applyContactSearch()}
                 />
+                {isSearchingCertificates && (
+                  <Loader2 className="absolute right-2.5 top-2.5 h-4 w-4 animate-spin text-muted-foreground" />
+                )}
               </div>
               <Button size="sm" variant="secondary" className="h-9" onClick={applyContactSearch}>Search</Button>
             </div>
@@ -269,7 +287,7 @@ export function AllCertificatesTab() {
           {/* Active chips */}
           {activeFilterCount > 0 && (
             <div className="flex flex-wrap gap-1.5 pt-1">
-              {contactName  && <FilterChip label={`Name: "${contactName}"`} onRemove={() => { setContactName(""); setContactInput(""); setPage(1) }} />}
+              {contactName  && <FilterChip label={`Search: "${contactName}"`} onRemove={() => { setContactName(""); setContactInput(""); setPage(1) }} />}
               {status       && <FilterChip label={`Status: ${STATUS_CONFIG[status as CertificateStatus]?.label}`} onRemove={() => { setStatus(""); setPage(1) }} />}
               {templateType && <FilterChip label={`Template: ${TEMPLATE_LABELS[templateType as CertificateTemplateType]}`} onRemove={() => { setTemplateType(""); setPage(1) }} />}
               {eventId      && <FilterChip label={`Event: ${selectedEventLabel}`} onRemove={() => { setEventId(""); setPage(1) }} />}
